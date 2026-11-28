@@ -2918,8 +2918,8 @@ export const erpDb = {
     // 1) Prefer audit_logs (covers every INSERT/UPDATE/DELETE across all ERP tables with exact TIMESTAMPTZ)
     const { data: auditData, error: auditErr } = await client
       .from('audit_logs')
-      .select('created_at, action, table_label, actor_name, actor_email')
-      .order('created_at', { ascending: false })
+      .select('occurred_at, action, entity_label, record_summary, actor_name, actor_email')
+      .order('occurred_at', { ascending: false })
       .limit(1);
 
     if (!auditErr && auditData && auditData.length > 0) {
@@ -2927,11 +2927,12 @@ export const erpDb = {
       const actionAr =
         row.action === 'INSERT' ? 'إضافة' : row.action === 'DELETE' ? 'حذف' : 'تعديل';
       const actor = row.actor_name || formatDisplayIdentifier(row.actor_email) || '';
-      const detail = [actionAr, row.table_label || '', actor ? `بواسطة ${actor}` : '']
+      const summary = row.record_summary ? `(${row.record_summary})` : '';
+      const detail = [actionAr, row.entity_label || '', summary, actor ? `بواسطة ${actor}` : '']
         .filter(Boolean)
         .join(' ');
       return {
-        timestamp: row.created_at ? String(row.created_at) : null,
+        timestamp: row.occurred_at ? String(row.occurred_at) : null,
         detail: detail || null,
       };
     }
