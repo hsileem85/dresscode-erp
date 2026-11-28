@@ -20,6 +20,7 @@ import { PurchasesView } from './components/purchases/PurchasesView';
 import { ReconciliationView } from './components/reconciliation/ReconciliationView';
 import { ReportsView } from './components/reports/ReportsView';
 import { SalesView } from './components/sales/SalesView';
+import { UserSettingsModal } from './components/settings/UserSettingsModal';
 import { WorkflowHubView } from './components/workflow/WorkflowHubView';
 import { ERPProvider, useERP } from './context/ERPContext';
 import { isSupabaseConfigured } from './lib/supabase';
@@ -36,6 +37,7 @@ const ERPShell: React.FC = () => {
     clearSyncError,
   } = useERP();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   if (isSupabaseConfigured && !authChecked) {
     return (
@@ -59,10 +61,17 @@ const ERPShell: React.FC = () => {
       <Sidebar
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        onOpenSettings={() => {
+          setMobileMenuOpen(false);
+          setSettingsOpen(true);
+        }}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <TopBar onOpenMobile={() => setMobileMenuOpen(true)} />
+        <TopBar
+          onOpenMobile={() => setMobileMenuOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
 
         {migration003Missing && (
           <div className="mx-3.5 sm:mx-6 lg:mx-8 mt-3 sm:mt-4 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start sm:items-center gap-2.5 text-xs font-semibold text-amber-900">
@@ -114,6 +123,11 @@ const ERPShell: React.FC = () => {
       </div>
 
       <MobileBottomNav onOpenDrawer={() => setMobileMenuOpen(true)} />
+      <UserSettingsModal
+        key={user?.id || 'local'}
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 };

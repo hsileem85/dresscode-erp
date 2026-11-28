@@ -6,7 +6,10 @@ import {
   Download,
   LogIn,
   Menu,
+  Moon,
   RefreshCw,
+  Sun,
+  UserCog,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import type { NavTab } from '../../types/erp';
@@ -14,6 +17,7 @@ import { exportFullERPToExcel } from '../../utils/excel';
 
 interface TopBarProps {
   onOpenMobile: () => void;
+  onOpenSettings: () => void;
 }
 
 function formatDateTimeBadge(iso?: string | null): string {
@@ -94,7 +98,7 @@ const PAGE_META: Record<NavTab, { title: string; subtitle: string }> = {
   },
 };
 
-export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
+export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile, onOpenSettings }) => {
   const {
     activeTab,
     setActiveTab,
@@ -103,6 +107,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
     lastLoginAt,
     lastTransactionAt,
     lastTransactionDetail,
+    resolvedTheme,
+    setThemePreference,
     cloudConnected,
     syncing,
     refreshFromCloud,
@@ -114,6 +120,10 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
   const lastTxTooltip = lastTransactionDetail
     ? `آخر معاملة: ${lastTransactionDetail} (${lastTxText}) — اضغط لفتح سجل التدقيق`
     : `آخر معاملة على النظام: ${lastTxText} — اضغط لفتح سجل التدقيق`;
+
+  const handleQuickToggleTheme = () => {
+    setThemePreference(resolvedTheme === 'dark' ? 'light' : 'dark');
+  };
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E5E3DD] px-3.5 sm:px-6 lg:px-8 py-3 sm:py-3.5">
@@ -137,7 +147,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* Last Login & Last Transaction Timestamps (Desktop inline) */}
           <div className="hidden xl:flex items-center gap-2">
             <div
@@ -186,6 +196,34 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
               <span>حفظ محلي • {lastSavedAt}</span>
             </div>
           )}
+
+          {/* Quick Theme Toggle */}
+          <button
+            type="button"
+            onClick={handleQuickToggleTheme}
+            aria-label={resolvedTheme === 'dark' ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
+            title={resolvedTheme === 'dark' ? 'التبديل للوضع الفاتح' : 'التبديل للوضع الداكن'}
+            className="p-2 rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#1A1A1E] transition-colors cursor-pointer"
+          >
+            {resolvedTheme === 'dark' ? (
+              <Sun className="w-4 h-4 text-[#BD956D]" />
+            ) : (
+              <Moon className="w-4 h-4 text-[#A67C52]" />
+            )}
+          </button>
+
+          {/* User Settings Button */}
+          <button
+            id="open-user-settings"
+            type="button"
+            onClick={onOpenSettings}
+            aria-label="إعدادات المستخدم"
+            title="إعدادات المستخدم (المظهر الداكن وتغيير كلمة المرور)"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#1A1A1E] text-xs font-bold px-2.5 py-2 transition-colors cursor-pointer"
+          >
+            <UserCog className="w-4 h-4 text-[#A67C52]" />
+            <span className="hidden sm:inline">إعدادات</span>
+          </button>
 
           <button
             id="quick-export-excel"

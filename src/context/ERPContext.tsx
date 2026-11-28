@@ -14,6 +14,12 @@ import {
 import { DEFAULT_LOOKUPS } from '../data/defaultLookups';
 import { formatMoney } from '../utils/calculations';
 import { appendLocalReconciliationHistory } from '../utils/reconciliationStorage';
+import {
+  applyThemeToDocument,
+  getStoredTheme,
+  type ResolvedTheme,
+  type ThemePreference,
+} from '../utils/theme';
 import type {
   CashReconciliationPayload,
   CurrencyCode,
@@ -232,6 +238,13 @@ interface ERPContextValue {
   lastLoginAt: string | null;
   lastTransactionAt: string | null;
   lastTransactionDetail: string | null;
+
+  // User Settings & Theme
+  themePreference: ThemePreference;
+  resolvedTheme: ResolvedTheme;
+  setThemePreference: (pref: ThemePreference) => void;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  updateDisplayName: (fullName: string) => Promise<void>;
 }
 
 const ERPContext = createContext<ERPContextValue | undefined>(undefined);
@@ -495,6 +508,96 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
     setOfflineMode(false);
   };
+
+  // User Settings: Theme (Light / Dark / System) & Password / Profile
+  const [themePreference, setThemePreferenceState] = useState<ThemePreference>(() =>
+    getStoredTheme()
+  );
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    applyThemeToDocument(getStoredTheme())
+  );
+
+  const setThemePreference = useCallback((pref: ThemePreference) => {
+    setThemePreferenceState(pref);
+    const nextResolved = applyThemeToDocument(pref);
+    setResolvedTheme(nextResolved);
+  }, []);
+
+  useEffect(() => {
+    if (themePreference !== 'system' || typeof window === 'undefined' || !window.matchMedia) {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = () => {
+      const nextResolved = applyThemeToDocument('system');
+      setResolvedTheme(nextResolved);
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, [themePreference]);
+
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string): Promise<void> => {
+      if (!supabase || !user?.email) {
+        throw new Error('تغيير كلمة المرور متاح فقط عند تسجيل الدخول بحساب سحابي متصل.');
+      }
+      if (!currentPassword) {
+        throw new Error('يرجى إدخال كلمة المرور الحالية أولاً للتحقق.');
+      }
+      if (newPassword.length < 6) {
+        throw new Error('يجب أن تتكون كلمة المرور الجديدة من 6 أحرف على الأقل.');
+      }
+      if (newPassword === currentPassword) {
+        throw new Error('كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
+      }
+
+      // Verify current password before changing
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword,
+      });
+      if (verifyErr) {
+        throw new Error('كلمة المرور الحالية غير صحيحة.');
+      }
+
+      const { data, error: updateErr } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (updateErr) {
+        const lower = updateErr.message.toLowerCase();
+        if (lower.includes('same password') || lower.includes('different from the old')) {
+          throw new Error('كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
+        }
+        throw new Error(updateErr.message || 'تعذر تحديث كلمة المرور.');
+      }
+      if (data.user) {
+        setUser(data.user);
+      }
+    },
+    [user]
+  );
+
+  const updateDisplayName = useCallback(
+    async (fullName: string): Promise<void> => {
+      const clean = fullName.trim();
+      if (!clean) {
+        throw new Error('يرجى إدخال اسم العرض.');
+      }
+      if (!supabase || !user) {
+        throw new Error('تعديل اسم العرض متاح فقط عند تسجيل الدخول بحساب سحابي.');
+      }
+      const { data, error } = await supabase.auth.updateUser({
+        data: { full_name: clean },
+      });
+      if (error) {
+        throw new Error(error.message || 'تعذر تحديث اسم العرض.');
+      }
+      if (data.user) {
+        setUser(data.user);
+      }
+    },
+    [user]
+  );
 
   const setCurrency = (currency: CurrencyCode) => {
     setState((prev) => ({ ...prev, currency }));
@@ -2840,6 +2943,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastLoginAt: user?.last_sign_in_at || user?.created_at || null,
         lastTransactionAt: lastTransactionAt || state.inventoryMovements[0]?.createdAt || null,
         lastTransactionDetail,
+        themePreference,
+        resolvedTheme,
+        setThemePreference,
+        changePassword,
+        updateDisplayName,
       }}
     >
       {children}

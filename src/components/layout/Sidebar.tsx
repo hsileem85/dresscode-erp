@@ -14,6 +14,7 @@ import {
   Receipt,
   Scale,
   Scissors,
+  Settings,
   Settings2,
   ShieldCheck,
   ShoppingBag,
@@ -30,6 +31,7 @@ import type { CurrencyCode, NavTab } from '../../types/erp';
 interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  onOpenSettings: () => void;
 }
 
 interface NavItem {
@@ -165,7 +167,11 @@ const NAV_SECTIONS: { title?: string; items: NavItem[] }[] = [
   },
 ];
 
-export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  mobileOpen,
+  onCloseMobile,
+  onOpenSettings,
+}) => {
   const {
     activeTab,
     setActiveTab,
@@ -325,26 +331,50 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onCloseMobile }) =
                   )}
                 </div>
               </div>
-              {cloudConnected ? (
+              <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => void signOut()}
-                  title="تسجيل الخروج"
+                  onClick={onOpenSettings}
+                  title="إعدادات المستخدم والمظهر وكلمة المرور"
+                  aria-label="إعدادات المستخدم"
                   className="p-1.5 rounded-lg text-[#B4B2AA] hover:text-white hover:bg-white/10 cursor-pointer"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <Settings className="w-3.5 h-3.5" />
                 </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setOfflineMode(false)}
-                  title="تسجيل الدخول للسحابة"
-                  className="p-1.5 rounded-lg text-[#BD956D] hover:text-white hover:bg-white/10 cursor-pointer"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                </button>
-              )}
+                {cloudConnected ? (
+                  <button
+                    type="button"
+                    onClick={() => void signOut()}
+                    title="تسجيل الخروج"
+                    className="p-1.5 rounded-lg text-[#B4B2AA] hover:text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setOfflineMode(false)}
+                    title="تسجيل الدخول للسحابة"
+                    className="p-1.5 rounded-lg text-[#BD956D] hover:text-white hover:bg-white/10 cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
+          )}
+
+          {!isSupabaseConfigured && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="w-full rounded-xl bg-[#232329] hover:bg-[#2C2C34] border border-white/10 px-3 py-2 flex items-center justify-between text-xs font-semibold text-white cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Settings className="w-3.5 h-3.5 text-[#BD956D]" />
+                <span>إعدادات المستخدم والمظهر</span>
+              </span>
+            </button>
           )}
 
           <div>
