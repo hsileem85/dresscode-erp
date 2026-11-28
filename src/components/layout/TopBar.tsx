@@ -1,11 +1,30 @@
 import React from 'react';
-import { CheckCircle2, Database, Download, Menu, RefreshCw } from 'lucide-react';
+import {
+  Activity,
+  CheckCircle2,
+  Database,
+  Download,
+  LogIn,
+  Menu,
+  RefreshCw,
+} from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import type { NavTab } from '../../types/erp';
 import { exportFullERPToExcel } from '../../utils/excel';
 
 interface TopBarProps {
   onOpenMobile: () => void;
+}
+
+function formatDateTimeBadge(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  const time = d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  return `${dd}/${mm}/${yyyy} • ${time}`;
 }
 
 const PAGE_META: Record<NavTab, { title: string; subtitle: string }> = {
@@ -76,12 +95,28 @@ const PAGE_META: Record<NavTab, { title: string; subtitle: string }> = {
 };
 
 export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
-  const { activeTab, state, lastSavedAt, cloudConnected, syncing, refreshFromCloud } =
-    useERP();
+  const {
+    activeTab,
+    setActiveTab,
+    state,
+    lastSavedAt,
+    lastLoginAt,
+    lastTransactionAt,
+    lastTransactionDetail,
+    cloudConnected,
+    syncing,
+    refreshFromCloud,
+  } = useERP();
   const meta = PAGE_META[activeTab];
 
+  const lastLoginText = formatDateTimeBadge(lastLoginAt);
+  const lastTxText = formatDateTimeBadge(lastTransactionAt);
+  const lastTxTooltip = lastTransactionDetail
+    ? `آخر معاملة: ${lastTransactionDetail} (${lastTxText}) — اضغط لفتح سجل التدقيق`
+    : `آخر معاملة على النظام: ${lastTxText} — اضغط لفتح سجل التدقيق`;
+
   return (
-    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E5E3DD] px-3.5 sm:px-6 lg:px-8 py-3 sm:py-4">
+    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#E5E3DD] px-3.5 sm:px-6 lg:px-8 py-3 sm:py-3.5">
       <div className="flex items-center justify-between gap-2.5 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
@@ -103,6 +138,29 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {/* Last Login & Last Transaction Timestamps (Desktop inline) */}
+          <div className="hidden xl:flex items-center gap-2">
+            <div
+              className="flex items-center gap-1.5 text-[11px] bg-[#FAF9F7] border border-[#E5E3DD] rounded-lg px-2.5 py-1.5"
+              title={`آخر تسجيل دخول: ${lastLoginText}`}
+            >
+              <LogIn className="w-3.5 h-3.5 text-[#A67C52] shrink-0" />
+              <span className="text-[#6E6C66] font-medium">آخر دخول:</span>
+              <span className="font-bold text-[#1A1A1E] tabular-nums">{lastLoginText}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('audit')}
+              className="flex items-center gap-1.5 text-[11px] bg-[#FAF9F7] hover:bg-[#F3EFE8] border border-[#E5E3DD] rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer"
+              title={lastTxTooltip}
+            >
+              <Activity className="w-3.5 h-3.5 text-[#A67C52] shrink-0" />
+              <span className="text-[#6E6C66] font-medium">آخر معاملة:</span>
+              <span className="font-bold text-[#1A1A1E] tabular-nums">{lastTxText}</span>
+            </button>
+          </div>
+
           {cloudConnected ? (
             <button
               type="button"
@@ -140,6 +198,25 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile }) => {
             <span className="hidden sm:inline">تصدير إكسل</span>
           </button>
         </div>
+      </div>
+
+      {/* Compact Timestamps Sub-strip for Tablet & Mobile (< xl) */}
+      <div className="xl:hidden mt-2 pt-2 border-t border-[#F0EFEA] flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+        <div className="inline-flex items-center gap-1 text-[#6E6C66]">
+          <LogIn className="w-3 h-3 text-[#A67C52] shrink-0" />
+          <span>آخر دخول:</span>
+          <span className="font-bold text-[#1A1A1E] tabular-nums">{lastLoginText}</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setActiveTab('audit')}
+          title={lastTxTooltip}
+          className="inline-flex items-center gap-1 text-[#6E6C66] hover:text-[#1A1A1E] cursor-pointer"
+        >
+          <Activity className="w-3 h-3 text-[#A67C52] shrink-0" />
+          <span>آخر معاملة:</span>
+          <span className="font-bold text-[#1A1A1E] tabular-nums">{lastTxText}</span>
+        </button>
       </div>
     </header>
   );

@@ -2906,4 +2906,84 @@ export const erpDb = {
 
     return { session, savedToCloudHistory: false };
   },
+
+  async fetchLastTransactionMeta(): Promise<{
+    timestamp: string | null;
+    detail: string | null;
+  }> {
+    const client = db();
+
+    // 1) Prefer audit_logs (covers every INSERT/UPDATE/DELETE across all ERP tables with exact TIMESTAMPTZ)
+    const { data: auditData, error: auditErr } = await client
+      .from('audit_logs')
+      .select('created_at, action, table_label, actor_name, actor_email')
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    if (!auditErr && auditData && auditData.length > 0) {
+      const row = auditData[0];
+      const actionAr =
+        row.action === 'INSERT' ? 'إضافة' : row.action === 'DELETE' ? 'حذف' : 'تعديل';
+      const actor = row.actor_name || formatDisplayIdentifier(row.actor_email) || '';
+      const detail = [actionAr, row.table_label || '', actor ? `بواسطة ${actor}` : '']
+        .filter(Boolean)
+        .join(' ');
+      return {
+        timestamp: row.created_at ? String(row.created_at) : null,
+        detail: detail || null,
+      };
+    }
+
+    // 2) Fallback when audit_logs is empty or Migration 018 is not installed yet
+    const [invRes, finRes, salesRes, poRes, expRes] = await Promise.all([
+      client
+        .from('inventory_movements')
+        .select('created_at')
+        .order('created_at', { ascending: false })
+        .limit(1),
+      client
+        .from('financial_transactions')
+        .select('created_at')
+        .order('created_at', { ascending: false })
+        .limit(1),
+      client
+        .from('sales_orders')
+        .select('updated_at, created_at')
+        .order('updated_at', { ascending: false })
+        .limit(1),
+      client
+        .from('purchase_orders')
+        .select('updated_at, created_at')
+        .order('updated_at', { ascending: false })
+        .limit(1),
+      client
+        .from('expenses')
+        .select('updated_at, created_at')
+        .order('updated_at', { ascending: false })
+        .limit(1),
+    ]);
+
+    const candidates: string[] = [];
+    const pushTs = (val: unknown) => {
+      if (typeof val === 'string' && val.trim()) candidates.push(val);
+    };
+    if (!invRes.error && invRes.data?.[0]) pushTs(invRes.data[0].created_at);
+    if (!finRes.error && finRes.data?.[0]) pushTs(finRes.data[0].created_at);
+    if (!salesRes.error && salesRes.data?.[0]) {
+      pushTs(salesRes.data[0].updated_at || salesRes.data[0].created_at);
+    }
+    if (!poRes.error && poRes.data?.[0]) {
+      pushTs(poRes.data[0].updated_at || poRes.data[0].created_at);
+    }
+    if (!expRes.error && expRes.data?.[0]) {
+      pushTs(expRes.data[0].updated_at || expRes.data[0].created_at);
+    }
+
+    if (candidates.length === 0) {
+      return { timestamp: null, detail: null };
+    }
+
+    candidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime());
+    return { timestamp: candidates[0], detail: null };
+  },
 };

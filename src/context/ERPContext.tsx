@@ -229,6 +229,9 @@ interface ERPContextValue {
   importFullJSON: (data: ERPState) => void;
   resetToSeedData: () => Promise<boolean>;
   lastSavedAt: string;
+  lastLoginAt: string | null;
+  lastTransactionAt: string | null;
+  lastTransactionDetail: string | null;
 }
 
 const ERPContext = createContext<ERPContextValue | undefined>(undefined);
@@ -316,6 +319,8 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastSavedAt, setLastSavedAt] = useState<string>(() =>
     new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
   );
+  const [lastTransactionAt, setLastTransactionAt] = useState<string | null>(null);
+  const [lastTransactionDetail, setLastTransactionDetail] = useState<string | null>(null);
 
   const [user, setUser] = useState<User | null>(null);
   const [userRole, setUserRole] = useState<UserRole>('admin');
@@ -383,13 +388,22 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncing(true);
     setSyncError(null);
     try {
-      const [{ state: fresh, migration003Missing: missing }, role] = await Promise.all([
+      const [{ state: fresh, migration003Missing: missing }, role, lastTx] = await Promise.all([
         fetchFullERPState(),
         erpDb.getMyUserRole().catch(() => 'admin' as UserRole),
+        erpDb
+          .fetchLastTransactionMeta()
+          .catch(() => ({ timestamp: null, detail: null })),
       ]);
       setState(fresh);
       setUserRole(role);
       setMigration003Missing(missing);
+      if (lastTx.timestamp) {
+        setLastTransactionAt(lastTx.timestamp);
+        setLastTransactionDetail(lastTx.detail);
+      } else if (fresh.inventoryMovements[0]?.createdAt) {
+        setLastTransactionAt(fresh.inventoryMovements[0].createdAt);
+      }
       setSelectedModelId((prev) =>
         fresh.models.some((m) => m.id === prev) ? prev : fresh.models[0]?.id ?? null
       );
@@ -453,9 +467,18 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       await fn();
       if (shouldRefresh) {
-        const { state: fresh, migration003Missing: missing } = await fetchFullERPState();
+        const [{ state: fresh, migration003Missing: missing }, lastTx] = await Promise.all([
+          fetchFullERPState(),
+          erpDb
+            .fetchLastTransactionMeta()
+            .catch(() => ({ timestamp: new Date().toISOString(), detail: null })),
+        ]);
         setState(fresh);
         setMigration003Missing(missing);
+        setLastTransactionAt(lastTx.timestamp || new Date().toISOString());
+        setLastTransactionDetail(lastTx.detail);
+      } else {
+        setLastTransactionAt(new Date().toISOString());
       }
       stampSaved();
     } catch (err) {
@@ -2814,6 +2837,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         importFullJSON,
         resetToSeedData,
         lastSavedAt,
+        lastLoginAt: user?.last_sign_in_at || user?.created_at || null,
+        lastTransactionAt: lastTransactionAt || state.inventoryMovements[0]?.createdAt || null,
+        lastTransactionDetail,
       }}
     >
       {children}
