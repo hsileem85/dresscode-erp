@@ -342,9 +342,26 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [pendingPoDraft, setPendingPoDraft] = useState<PendingPoDraft | null>(null);
   const [pendingProductionModelId, setPendingProductionModelId] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(!isSupabaseConfigured);
-  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(() =>
-    typeof window !== 'undefined' && window.location.hash.includes('type=recovery')
-  );
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+    const searchParams = new URLSearchParams(search);
+    if (
+      hashParams.get('error') ||
+      hashParams.get('error_code') ||
+      searchParams.get('error') ||
+      searchParams.get('error_code')
+    ) {
+      return false;
+    }
+    return (
+      hashParams.get('type') === 'recovery' ||
+      hash.includes('type=recovery') ||
+      searchParams.get('type') === 'recovery'
+    );
+  });
   const [offlineMode, setOfflineMode] = useState<boolean>(!isSupabaseConfigured);
   const [migration003Missing, setMigration003Missing] = useState<boolean>(false);
   const [syncing, setSyncing] = useState<boolean>(false);
@@ -371,8 +388,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearPasswordRecovery = useCallback(() => {
     setPasswordRecoveryMode(false);
-    if (typeof window !== 'undefined' && window.location.hash) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      ['code', 'type', 'error', 'error_code', 'error_description'].forEach((k) =>
+        url.searchParams.delete(k)
+      );
+      const cleanSearch = url.searchParams.toString();
+      const nextUrl = `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`;
+      if (window.location.hash || window.location.search !== (cleanSearch ? `?${cleanSearch}` : '')) {
+        window.history.replaceState(null, '', nextUrl);
+      }
     }
   }, []);
 

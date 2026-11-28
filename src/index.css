@@ -144,6 +144,7 @@ html[data-theme="dark"] .border-\[\#F0EFEA\],
 html[data-theme="dark"] .border-\[\#D9D6CE\],
 html[data-theme="dark"] .border-\[\#DCD9D0\],
 html[data-theme="dark"] .border-\[\#E8DAC6\],
+html[data-theme="dark"] .border-\[\#E6D5C3\],
 html[data-theme="dark"] .border-\[\#E5D4BE\],
 html[data-theme="dark"] .border-\[\#E7D8C5\] {
   border-color: #2D303D !important;
@@ -172,20 +173,24 @@ html[data-theme="dark"] .text-\[\#9C9990\] {
   color: #8A8880 !important;
 }
 html[data-theme="dark"] .text-\[\#8E6742\],
+html[data-theme="dark"] .text-\[\#7B5836\],
 html[data-theme="dark"] .text-\[\#7B5A38\] {
   color: #E2BE95 !important;
 }
 
-/* Primary charcoal action buttons inside main/header/modals stay visibly elevated */
+/* Primary charcoal action buttons inside main/header/modals/forms stay visibly elevated */
 html[data-theme="dark"] main .bg-\[\#1A1A1E\],
 html[data-theme="dark"] header .bg-\[\#1A1A1E\],
-html[data-theme="dark"] [role="dialog"] .bg-\[\#1A1A1E\] {
+html[data-theme="dark"] [role="dialog"] .bg-\[\#1A1A1E\],
+html[data-theme="dark"] form .bg-\[\#1A1A1E\],
+html[data-theme="dark"] .login-tab-active.bg-\[\#1A1A1E\] {
   background-color: #2A2D38 !important;
   border-color: #3D4152;
 }
 html[data-theme="dark"] main .hover\:bg-\[\#2E2E35\]:hover,
 html[data-theme="dark"] header .hover\:bg-\[\#2E2E35\]:hover,
 html[data-theme="dark"] [role="dialog"] .hover\:bg-\[\#2E2E35\]:hover,
+html[data-theme="dark"] form .hover\:bg-\[\#2E2E35\]:hover,
 html[data-theme="dark"] .hover\:bg-\[\#2F2F37\]:hover {
   background-color: #363A48 !important;
 }
