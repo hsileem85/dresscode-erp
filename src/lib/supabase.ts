@@ -2415,7 +2415,9 @@ export const erpDb = {
     const paid = Number(poRow?.paid_amount ?? fallbackPo?.paidAmount ?? 0);
     const remaining = Math.max(0, total - paid);
     if (safeAmt > remaining + 0.01) {
-      throw new Error(`مبلغ الدفعة (${safeAmt}) أكبر من المتبقي المستحق (${remaining.toFixed(2)})`);
+      throw new Error(
+        `مبلغ الدفعة (${safeAmt}) أكبر من المتبقي المستحق (${Number(remaining.toFixed(2))})`
+      );
     }
 
     const { error: poUpdErr } = await client

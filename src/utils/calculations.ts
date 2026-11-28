@@ -180,18 +180,25 @@ export function calculateModelCost(
 
 export function formatMoney(amount: number, currency: CurrencyCode): string {
   const cfg = CURRENCIES[currency] || CURRENCIES.EGP;
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const rounded = Math.round(safe * 100) / 100;
+  const normalized = Object.is(rounded, -0) ? 0 : rounded;
   const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
+    minimumFractionDigits: 0,
     maximumFractionDigits: 2,
-  }).format(isNaN(amount) ? 0 : amount);
+  }).format(normalized);
   return `${formatted} ${cfg.symbol}`;
 }
 
 export function formatNumber(value: number, decimals = 2): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  const factor = Math.pow(10, Math.max(0, decimals));
+  const rounded = Math.round(safe * factor) / factor;
+  const normalized = Object.is(rounded, -0) ? 0 : rounded;
   return new Intl.NumberFormat('en-US', {
     minimumFractionDigits: 0,
     maximumFractionDigits: decimals,
-  }).format(isNaN(value) ? 0 : value);
+  }).format(normalized);
 }
 
 export const PURCHASE_UNIT_LABELS: Record<TrimPurchaseUnit, string> = {

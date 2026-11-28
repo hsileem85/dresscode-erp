@@ -22,6 +22,7 @@ import type {
 import {
   blockNonIntegerKey,
   formatMoney,
+  formatNumber,
   getLaborStepUnitCost,
   getTrimUnitCost,
   toWholeQty,
@@ -946,7 +947,7 @@ export const OutsourcedLaborView: React.FC = () => {
                         className="col-span-3 sm:col-span-2 rounded-lg border border-[#E5E3DD] px-2 py-1.5 text-xs text-center tabular-nums"
                       />
                       <div className="hidden sm:block sm:col-span-1 text-[11px] font-bold text-emerald-800 text-center tabular-nums">
-                        {lineTotal.toFixed(1)}
+                        {formatNumber(lineTotal, 2)}
                       </div>
                       <button
                         type="button"

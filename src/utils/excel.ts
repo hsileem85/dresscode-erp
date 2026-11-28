@@ -10,6 +10,7 @@ import type {
 import {
   calculateModelCost,
   FABRIC_UNIT_LABELS,
+  formatNumber,
   getLaborStepUnitCost,
   getOverheadPerPiece,
   getTotalMonthlyOverhead,
@@ -483,7 +484,7 @@ export function exportFullERPToExcel(state: ERPState): void {
       'البند': 'إجمالي المصاريف الشهرية',
       'التصنيف': '',
       'المبلغ الشهري': getTotalMonthlyOverhead(state.overhead),
-      'ملاحظات': `حجم الإنتاج المتوقع: ${state.overhead.estimatedMonthlyVolume} قطعة | نصيب القطعة: ${getOverheadPerPiece(state.overhead).toFixed(2)}`,
+      'ملاحظات': `حجم الإنتاج المتوقع: ${state.overhead.estimatedMonthlyVolume} قطعة | نصيب القطعة: ${formatNumber(getOverheadPerPiece(state.overhead), 2)}`,
     },
   ];
   const wsOverhead = XLSX.utils.json_to_sheet(overheadData);

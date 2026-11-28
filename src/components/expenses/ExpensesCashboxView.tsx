@@ -17,6 +17,7 @@ import { newUuid } from '../../lib/supabase';
 import {
   calculateModelCost,
   formatMoney,
+  formatNumber,
   getTrimUnitCost,
 } from '../../utils/calculations';
 import { Modal } from '../common/Modal';
@@ -299,7 +300,7 @@ export const ExpensesCashboxView: React.FC = () => {
               {formatMoney(availableCash, state.currency)}
             </div>
             <div className="text-[10px] text-emerald-700 font-semibold mt-0.5 tabular-nums">
-              {projectAssets.cashPct.toFixed(1)}% من الأصول
+              {formatNumber(projectAssets.cashPct, 1)}% من الأصول
             </div>
           </div>
 
@@ -312,7 +313,7 @@ export const ExpensesCashboxView: React.FC = () => {
               {formatMoney(projectAssets.rawMaterialsValue, state.currency)}
             </div>
             <div className="text-[10px] text-[#6E6C66] mt-0.5 tabular-nums">
-              {projectAssets.rawItemsInStock} صنف ({projectAssets.rawPct.toFixed(1)}%)
+              {projectAssets.rawItemsInStock} صنف ({formatNumber(projectAssets.rawPct, 1)}%)
             </div>
           </div>
 
@@ -339,7 +340,7 @@ export const ExpensesCashboxView: React.FC = () => {
               {formatMoney(projectAssets.customerReceivables, state.currency)}
             </div>
             <div className="text-[10px] text-[#6E6C66] mt-0.5 tabular-nums">
-              {projectAssets.openDebtOrdersCount} طلب متبقي ({projectAssets.debtPct.toFixed(1)}%)
+              {projectAssets.openDebtOrdersCount} طلب متبقي ({formatNumber(projectAssets.debtPct, 1)}%)
             </div>
           </div>
         </div>
@@ -352,47 +353,47 @@ export const ExpensesCashboxView: React.FC = () => {
                 <div
                   className="bg-emerald-600 h-full"
                   style={{ width: `${projectAssets.cashPct}%` }}
-                  title={`كاش: ${projectAssets.cashPct.toFixed(1)}%`}
+                  title={`كاش: ${formatNumber(projectAssets.cashPct, 1)}%`}
                 />
               )}
               {projectAssets.rawPct > 0 && (
                 <div
                   className="bg-[#A67C52] h-full"
                   style={{ width: `${projectAssets.rawPct}%` }}
-                  title={`خامات وكلف: ${projectAssets.rawPct.toFixed(1)}%`}
+                  title={`خامات وكلف: ${formatNumber(projectAssets.rawPct, 1)}%`}
                 />
               )}
               {projectAssets.fgPct > 0 && (
                 <div
                   className="bg-[#1A1A1E] h-full"
                   style={{ width: `${projectAssets.fgPct}%` }}
-                  title={`منتج تام: ${projectAssets.fgPct.toFixed(1)}%`}
+                  title={`منتج تام: ${formatNumber(projectAssets.fgPct, 1)}%`}
                 />
               )}
               {projectAssets.debtPct > 0 && (
                 <div
                   className="bg-amber-500 h-full"
                   style={{ width: `${projectAssets.debtPct}%` }}
-                  title={`ديون عملاء: ${projectAssets.debtPct.toFixed(1)}%`}
+                  title={`ديون عملاء: ${formatNumber(projectAssets.debtPct, 1)}%`}
                 />
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-[#6E6C66]">
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                كاش ({projectAssets.cashPct.toFixed(0)}%)
+                كاش ({formatNumber(projectAssets.cashPct, 0)}%)
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-[#A67C52]" />
-                خامات وكلف ({projectAssets.rawPct.toFixed(0)}%)
+                خامات وكلف ({formatNumber(projectAssets.rawPct, 0)}%)
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-[#1A1A1E]" />
-                منتج تام ({projectAssets.fgPct.toFixed(0)}%)
+                منتج تام ({formatNumber(projectAssets.fgPct, 0)}%)
               </span>
               <span className="inline-flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-amber-500" />
-                ديون عملاء ({projectAssets.debtPct.toFixed(0)}%)
+                ديون عملاء ({formatNumber(projectAssets.debtPct, 0)}%)
               </span>
             </div>
           </div>
@@ -429,7 +430,7 @@ export const ExpensesCashboxView: React.FC = () => {
                 <div className="text-[11px] text-[#6E6C66]">
                   نسبة المساهمة:{' '}
                   {totalPartnerCapital > 0
-                    ? ((total / totalPartnerCapital) * 100).toFixed(1)
+                    ? formatNumber((total / totalPartnerCapital) * 100, 1)
                     : 0}
                   %
                 </div>
