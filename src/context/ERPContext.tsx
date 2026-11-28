@@ -336,7 +336,9 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastTransactionDetail, setLastTransactionDetail] = useState<string | null>(null);
 
   const [user, setUser] = useState<User | null>(null);
-  const [userRole, setUserRole] = useState<UserRole>('admin');
+  const [userRole, setUserRole] = useState<UserRole>(() =>
+    isSupabaseConfigured ? 'staff' : 'admin'
+  );
   const [pendingPoDraft, setPendingPoDraft] = useState<PendingPoDraft | null>(null);
   const [pendingProductionModelId, setPendingProductionModelId] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(!isSupabaseConfigured);
@@ -401,9 +403,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncing(true);
     setSyncError(null);
     try {
+      const sessionRes = await supabase.auth.getSession();
+      const activeEmail = sessionRes.data.session?.user?.email || null;
       const [{ state: fresh, migration003Missing: missing }, role, lastTx] = await Promise.all([
         fetchFullERPState(),
-        erpDb.getMyUserRole().catch(() => 'admin' as UserRole),
+        erpDb.getMyUserRole(activeEmail).catch(() => 'staff' as UserRole),
         erpDb
           .fetchLastTransactionMeta()
           .catch(() => ({ timestamp: null, detail: null })),
@@ -506,6 +510,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signOut = async () => {
     if (supabase) await supabase.auth.signOut();
     setUser(null);
+    setUserRole(isSupabaseConfigured ? 'staff' : 'admin');
     setOfflineMode(false);
   };
 
@@ -2869,7 +2874,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openProductionForModel,
         clearPendingProductionModel,
         user,
-        userRole,
+        userRole: cloudConnected ? userRole : 'admin',
         authChecked,
         passwordRecoveryMode,
         clearPasswordRecovery,

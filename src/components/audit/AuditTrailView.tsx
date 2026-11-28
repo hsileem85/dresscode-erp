@@ -673,7 +673,7 @@ export const AuditTrailView: React.FC = () => {
               </div>
             </div>
             <span className="text-[11px] font-semibold text-[#8E6742] bg-[#FBF8F4] border border-[#E6D5C3] px-2.5 py-1 rounded-full">
-              الحسابات غير المدرجة تُعامل افتراضياً كمدير (لا يوجد قفل مفاجئ)
+              حساب «admin» هو المدير الافتراضي، وأي بريد إلكتروني غير مُسجّل كمدير يُعامل تلقائياً كـ «مدخل بيانات (Staff)»
             </span>
           </div>
 

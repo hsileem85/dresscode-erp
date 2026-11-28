@@ -2489,10 +2489,28 @@ export const erpDb = {
     );
   },
 
-  async getMyUserRole(): Promise<UserRole> {
-    const { data, error } = await db().rpc('get_my_user_role');
-    if (error) return 'admin';
-    return data === 'staff' ? 'staff' : 'admin';
+  async getMyUserRole(userEmail?: string | null): Promise<UserRole> {
+    const cleanEmail = (userEmail || '').trim().toLowerCase();
+    const isBuiltInAdmin = cleanEmail === `admin@${INTERNAL_USERNAME_DOMAIN}`;
+
+    if (cleanEmail) {
+      const { data: rows, error: tblErr } = await db()
+        .from('user_roles')
+        .select('role')
+        .ilike('email', cleanEmail)
+        .limit(1);
+
+      if (!tblErr) {
+        const row = rows?.[0];
+        if (row) {
+          return row.role === 'admin' ? 'admin' : 'staff';
+        }
+        return isBuiltInAdmin ? 'admin' : 'staff';
+      }
+    }
+
+    // Fallback if user_roles table isn't created yet
+    return isBuiltInAdmin ? 'admin' : 'staff';
   },
 
   async fetchUserRoles(): Promise<{ rows: UserRoleRecord[]; missingTable: boolean }> {
