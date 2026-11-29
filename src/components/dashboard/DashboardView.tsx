@@ -30,6 +30,11 @@ import {
   formatNumber,
   getOverheadPerPiece,
 } from '../../utils/calculations';
+import {
+  KpiDrilldownModal,
+  type CashboxSubTab,
+  type DashboardKpiKey,
+} from './KpiDrilldownModal';
 
 const PIE_COLORS = ['#1A1A1E', '#A67C52', '#8E8B82', '#D4B896'];
 
@@ -52,6 +57,30 @@ export const DashboardView: React.FC = () => {
   const { state, openModelInBOM, openModelInCalculator, setActiveTab } = useERP();
   const [pieScope, setPieScope] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all'); // 'all' or '01'..'12'
+  const [drilldown, setDrilldown] = useState<{
+    kpi: DashboardKpiKey;
+    cashboxTab?: CashboxSubTab;
+  } | null>(null);
+
+  const selectedMonthLabel =
+    selectedMonth === 'all'
+      ? 'إجمالي السنة (كل الشهور)'
+      : `شهر ${MONTHS_AR[Number(selectedMonth) - 1] || selectedMonth}`;
+
+  const openDrilldown = (kpi: DashboardKpiKey, cashboxTab?: CashboxSubTab) => {
+    setDrilldown({ kpi, cashboxTab });
+  };
+
+  const handleCardKeyDown = (
+    e: React.KeyboardEvent,
+    kpi: DashboardKpiKey,
+    cashboxTab?: CashboxSubTab
+  ) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openDrilldown(kpi, cashboxTab);
+    }
+  };
 
   const modelSummaries = useMemo(() => {
     return state.models.map((model) => ({
@@ -286,9 +315,16 @@ export const DashboardView: React.FC = () => {
         </div>
       </div>
 
-      {/* Executive P&L KPI Cards */}
+      {/* Executive P&L KPI Cards (Drillable to Transaction Level) */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white rounded-2xl border border-[#E5E3DD] p-3.5 sm:p-5">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => openDrilldown('sales')}
+          onKeyDown={(e) => handleCardKeyDown(e, 'sales')}
+          title="اضغط لعرض تفاصيل حركات المبيعات"
+          className="group bg-white rounded-2xl border border-[#E5E3DD] hover:border-[#A67C52] hover:shadow-md p-3.5 sm:p-5 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A67C52]/40"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[11px] sm:text-xs font-semibold text-[#6E6C66]">إجمالي المبيعات</span>
             <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F6EFE7] text-[#A67C52] flex items-center justify-center shrink-0">
@@ -298,27 +334,57 @@ export const DashboardView: React.FC = () => {
           <div className="text-base sm:text-2xl font-bold text-[#1A1A1E] tabular-nums mt-2 sm:mt-3 break-words">
             {formatMoney(pnl.totalSales, state.currency)}
           </div>
-          <p className="text-[11px] text-[#6E6C66] mt-1">
-            {pnl.ordersCount} طلب • متوسط {formatMoney(pnl.avgOrderValue, state.currency)}
-          </p>
+          <div className="flex items-center justify-between gap-2 mt-1">
+            <p className="text-[11px] text-[#6E6C66] truncate">
+              {pnl.ordersCount} طلب • متوسط {formatMoney(pnl.avgOrderValue, state.currency)}
+            </p>
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#A67C52] opacity-80 group-hover:opacity-100 shrink-0">
+              <span className="hidden sm:inline">التفاصيل</span>
+              <ArrowUpLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5 group-hover:-translate-y-0.5" />
+            </span>
+          </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E5E3DD] p-3.5 sm:p-5">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => openDrilldown('net_profit')}
+          onKeyDown={(e) => handleCardKeyDown(e, 'net_profit')}
+          title="اضغط لعرض تفاصيل حركات صافي الربح (P&L)"
+          className="group bg-white rounded-2xl border border-[#E5E3DD] hover:border-[#A67C52] hover:shadow-md p-3.5 sm:p-5 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A67C52]/40"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[11px] sm:text-xs font-semibold text-[#6E6C66]">صافي الربح</span>
             <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#1A1A1E] text-[#BD956D] flex items-center justify-center shrink-0">
               <Percent className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-base sm:text-2xl font-bold text-emerald-700 tabular-nums mt-2 sm:mt-3 break-words">
+          <div
+            className={`text-base sm:text-2xl font-bold tabular-nums mt-2 sm:mt-3 break-words ${
+              pnl.netProfit >= 0 ? 'text-emerald-700' : 'text-red-600'
+            }`}
+          >
             {formatMoney(pnl.netProfit, state.currency)}
           </div>
-          <p className="text-[11px] text-[#6E6C66] mt-1">
-            مجمل {formatMoney(pnl.grossProfit, state.currency)} ({formatNumber(pnl.grossMarginPct, 1)}%)
-          </p>
+          <div className="flex items-center justify-between gap-2 mt-1">
+            <p className="text-[11px] text-[#6E6C66] truncate">
+              مجمل {formatMoney(pnl.grossProfit, state.currency)} ({formatNumber(pnl.grossMarginPct, 1)}%)
+            </p>
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#A67C52] opacity-80 group-hover:opacity-100 shrink-0">
+              <span className="hidden sm:inline">التفاصيل</span>
+              <ArrowUpLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5 group-hover:-translate-y-0.5" />
+            </span>
+          </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E5E3DD] p-3.5 sm:p-5">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => openDrilldown('operating_expenses')}
+          onKeyDown={(e) => handleCardKeyDown(e, 'operating_expenses')}
+          title="اضغط لعرض تفاصيل المصروفات التشغيلية"
+          className="group bg-white rounded-2xl border border-[#E5E3DD] hover:border-[#A67C52] hover:shadow-md p-3.5 sm:p-5 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A67C52]/40"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[11px] sm:text-xs font-semibold text-[#6E6C66]">
               المصروفات التشغيلية
@@ -330,12 +396,25 @@ export const DashboardView: React.FC = () => {
           <div className="text-base sm:text-2xl font-bold text-[#1A1A1E] tabular-nums mt-2 sm:mt-3 break-words">
             {formatMoney(pnl.totalOperatingExp, state.currency)}
           </div>
-          <p className="text-[11px] text-[#6E6C66] mt-1">
-            نقطة التعادل: {formatMoney(pnl.breakEvenSales, state.currency)}
-          </p>
+          <div className="flex items-center justify-between gap-2 mt-1">
+            <p className="text-[11px] text-[#6E6C66] truncate">
+              نقطة التعادل: {formatMoney(pnl.breakEvenSales, state.currency)}
+            </p>
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#A67C52] opacity-80 group-hover:opacity-100 shrink-0">
+              <span className="hidden sm:inline">التفاصيل</span>
+              <ArrowUpLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5 group-hover:-translate-y-0.5" />
+            </span>
+          </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-[#E5E3DD] p-3.5 sm:p-5">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => openDrilldown('cashbox', 'all')}
+          onKeyDown={(e) => handleCardKeyDown(e, 'cashbox', 'all')}
+          title="اضغط لعرض كشف حركة الخزنة الكامل"
+          className="group bg-white rounded-2xl border border-[#E5E3DD] hover:border-[#A67C52] hover:shadow-md p-3.5 sm:p-5 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#A67C52]/40"
+        >
           <div className="flex items-center justify-between gap-1">
             <span className="text-[11px] sm:text-xs font-semibold text-[#6E6C66]">المتاح بالخزنة</span>
             <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#F6EFE7] text-[#8E6742] flex items-center justify-center shrink-0">
@@ -345,12 +424,27 @@ export const DashboardView: React.FC = () => {
           <div className="text-base sm:text-2xl font-bold text-[#8E6742] tabular-nums mt-2 sm:mt-3 break-words">
             {formatMoney(pnl.availableCash, state.currency)}
           </div>
-          <p className="text-[11px] text-[#6E6C66] mt-1">
-            ديون العملاء:{' '}
-            <span className={pnl.totalDebts > 0 ? 'text-red-600 font-bold' : ''}>
-              {formatMoney(pnl.totalDebts, state.currency)}
+          <div className="flex items-center justify-between gap-2 mt-1">
+            <p className="text-[11px] text-[#6E6C66] truncate">
+              ديون العملاء:{' '}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openDrilldown('cashbox', 'debts');
+                }}
+                className={`hover:underline cursor-pointer ${
+                  pnl.totalDebts > 0 ? 'text-red-600 font-bold' : ''
+                }`}
+              >
+                {formatMoney(pnl.totalDebts, state.currency)}
+              </button>
+            </p>
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#A67C52] opacity-80 group-hover:opacity-100 shrink-0">
+              <span className="hidden sm:inline">الحركات</span>
+              <ArrowUpLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5 group-hover:-translate-y-0.5" />
             </span>
-          </p>
+          </div>
         </div>
       </div>
 
@@ -779,6 +873,19 @@ export const DashboardView: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <KpiDrilldownModal
+        key={`${drilldown?.kpi ?? 'closed'}-${drilldown?.cashboxTab ?? 'all'}-${selectedMonth}`}
+        kpi={drilldown?.kpi ?? null}
+        initialCashboxTab={drilldown?.cashboxTab}
+        selectedMonth={selectedMonth}
+        monthLabel={selectedMonthLabel}
+        onClose={() => setDrilldown(null)}
+        onNavigateTab={setActiveTab}
+        onSwitchKpi={(nextKpi, nextCashTab) =>
+          setDrilldown({ kpi: nextKpi, cashboxTab: nextCashTab })
+        }
+      />
     </div>
   );
 };
