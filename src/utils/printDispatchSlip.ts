@@ -1,4 +1,5 @@
 import type { CurrencyCode } from '../types/erp';
+import { formatCairoDate } from './cairoTime';
 import { formatMoney } from './calculations';
 
 export interface DispatchMaterialLine {
@@ -490,7 +491,7 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
 
     <div class="footer">
       <span>DressCode ERP — إذن تسليم خامات رسمي</span>
-      <span>تاريخ الطباعة: ${new Date().toLocaleDateString('ar-EG')}</span>
+      <span>تاريخ الطباعة: ${formatCairoDate()}</span>
     </div>
   </div>
 </body>

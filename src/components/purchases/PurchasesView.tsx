@@ -24,6 +24,7 @@ import {
   toDecimalQty,
   toWholeQty,
 } from '../../utils/calculations';
+import { getCairoYear } from '../../utils/cairoTime';
 import { Modal } from '../common/Modal';
 
 interface DraftLine {
@@ -326,7 +327,7 @@ export const PurchasesView: React.FC = () => {
     setFormError(null);
     setSubmitting(true);
     try {
-      const year = new Date().getFullYear();
+      const year = getCairoYear();
       const prefix = `PO-${year}-`;
       let maxSeq = 0;
       for (const existing of state.purchaseOrders) {

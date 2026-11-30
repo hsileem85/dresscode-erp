@@ -18,6 +18,7 @@ import {
   OVERHEAD_CATEGORY_LABELS,
   PURCHASE_UNIT_LABELS,
 } from './calculations';
+import { getCairoTodayISO } from './cairoTime';
 
 export type ImportTargetType = 'fabrics' | 'trims' | 'operations' | 'models';
 
@@ -363,7 +364,7 @@ export function mapRowsToModels(
   rows: Record<string, unknown>[],
   mapping: Record<string, string>
 ): ProductModel[] {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getCairoTodayISO();
   return rows
     .map((row, idx): ProductModel | null => {
       const name = String(row[mapping.name] ?? '').trim();
@@ -490,7 +491,7 @@ export function exportFullERPToExcel(state: ERPState): void {
   const wsOverhead = XLSX.utils.json_to_sheet(overheadData);
   XLSX.utils.book_append_sheet(wb, wsOverhead, 'المصاريف غير المباشرة');
 
-  const dateStamp = new Date().toISOString().slice(0, 10);
+  const dateStamp = getCairoTodayISO();
   XLSX.writeFile(wb, `DressCode_ERP_Costing_${dateStamp}.xlsx`);
 }
 

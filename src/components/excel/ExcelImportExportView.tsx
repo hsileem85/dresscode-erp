@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import type { ERPState } from '../../types/erp';
+import { getCairoTodayISO } from '../../utils/cairoTime';
 import {
   autoMapColumns,
   downloadExcelTemplate,
@@ -139,7 +140,7 @@ export const ExcelImportExportView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `DressCode_ERP_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `DressCode_ERP_Backup_${getCairoTodayISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };

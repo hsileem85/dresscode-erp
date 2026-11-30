@@ -18,6 +18,7 @@ import {
 import { useERP } from '../../context/ERPContext';
 import { getLookupLabels } from '../../data/defaultLookups';
 import { newUuid } from '../../lib/supabase';
+import { getCairoTodayISO } from '../../utils/cairoTime';
 import { useConfirm } from '../common/ConfirmDialog';
 import { ModelSmartSelect } from '../common/ModelSmartSelect';
 import type {
@@ -64,7 +65,7 @@ function createBlankModel(existingCount: number): ProductModel {
     laborSteps: [],
     variants: [],
     notes: '',
-    updatedAt: new Date().toISOString().slice(0, 10),
+    updatedAt: getCairoTodayISO(),
   };
 }
 

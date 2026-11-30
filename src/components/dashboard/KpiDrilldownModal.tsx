@@ -16,6 +16,7 @@ import {
 import { useERP } from '../../context/ERPContext';
 import type { NavTab, SalesOrder } from '../../types/erp';
 import { formatMoney, formatNumber } from '../../utils/calculations';
+import { toCairoISODate } from '../../utils/cairoTime';
 import { matchesSmartQuery } from '../../utils/search';
 import { Modal } from '../common/Modal';
 
@@ -60,7 +61,7 @@ interface PnlLedgerEntry {
 
 function formatDateShort(iso?: string | null): string {
   if (!iso) return '—';
-  const clean = iso.slice(0, 10);
+  const clean = toCairoISODate(iso);
   const parts = clean.split('-');
   if (parts.length === 3) {
     return `${parts[2]}/${parts[1]}/${parts[0]}`;

@@ -13,6 +13,7 @@ import {
 } from '../lib/supabase';
 import { DEFAULT_LOOKUPS } from '../data/defaultLookups';
 import { formatMoney } from '../utils/calculations';
+import { formatCairoTime, getCairoTodayISO } from '../utils/cairoTime';
 import { appendLocalReconciliationHistory } from '../utils/reconciliationStorage';
 import {
   applyThemeToDocument,
@@ -329,9 +330,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedModelId, setSelectedModelId] = useState<string | null>(
     () => loadLocalState().models[0]?.id ?? null
   );
-  const [lastSavedAt, setLastSavedAt] = useState<string>(() =>
-    new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
-  );
+  const [lastSavedAt, setLastSavedAt] = useState<string>(() => formatCairoTime());
   const [lastTransactionAt, setLastTransactionAt] = useState<string | null>(null);
   const [lastTransactionDetail, setLastTransactionDetail] = useState<string | null>(null);
 
@@ -403,10 +402,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cloudConnected = Boolean(isSupabaseConfigured && user && !offlineMode);
 
-  const stampSaved = () =>
-    setLastSavedAt(
-      new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
-    );
+  const stampSaved = () => setLastSavedAt(formatCairoTime());
 
   const extractErrorMessage = (err: unknown, fallback: string): string => {
     if (err instanceof Error && err.message.trim()) return err.message.trim();
@@ -974,7 +970,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Models & Variants
   const saveModel = (model: ProductModel) => {
-    const stamped = { ...model, updatedAt: new Date().toISOString().slice(0, 10) };
+    const stamped = { ...model, updatedAt: getCairoTodayISO() };
     setState((prev) => {
       const exists = prev.models.some((m) => m.id === stamped.id);
       return {
@@ -1024,7 +1020,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       trims: source.trims.map((t) => ({ ...t, id: newUuid() })),
       laborSteps: source.laborSteps.map((l) => ({ ...l, id: newUuid() })),
       variants: [],
-      updatedAt: new Date().toISOString().slice(0, 10),
+      updatedAt: getCairoTodayISO(),
     };
     saveModel(copy);
   };
@@ -1049,7 +1045,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     if (!ok) return false;
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getCairoTodayISO();
     setState((prev) => ({
       ...prev,
       models: prev.models.map((m) => ({
@@ -1303,7 +1299,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             poNumber: payload.poNumber,
             supplierId: payload.supplierId,
             supplierName: payload.supplierName,
-            orderDate: new Date().toISOString().slice(0, 10),
+            orderDate: getCairoTodayISO(),
             receivedAt: payload.receiveImmediately ? new Date().toISOString() : null,
             status: payload.receiveImmediately ? 'received' : 'ordered',
             shippingCost,
@@ -1398,7 +1394,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getCairoTodayISO();
     setState((prev) => ({
       ...prev,
       purchaseOrders: prev.purchaseOrders.map((p) =>
@@ -1599,7 +1595,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const plannedQty = payload.variants.reduce((s, v) => s + v.plannedQty, 0);
     const advance = Math.max(0, Number(payload.advancePayment) || 0);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getCairoTodayISO();
     setState((prev) => ({
       ...prev,
       productionOrders: [
@@ -1728,7 +1724,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await runCloud(() => erpDb.recordWorkshopPayment(prodId, amount, paymentMethod, notes));
       return;
     }
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getCairoTodayISO();
     setState((prev) => {
       const prod = prev.productionOrders.find((p) => p.id === prodId);
       if (!prod) return prev;
@@ -1789,7 +1785,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       return;
     }
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getCairoTodayISO();
     setState((prev) => {
       const prod = prev.productionOrders.find((p) => p.id === prodId);
       if (!prod) return prev;
@@ -1876,7 +1872,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const newLabor = Math.max(0, Number(payload.agreedLaborTotal) || 0);
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getCairoTodayISO();
     setState((prev) => {
       const target = prev.productionOrders.find((p) => p.id === payload.id);
       if (!target) return prev;
@@ -2210,7 +2206,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             customerName: payload.customerName,
             channel: payload.channel,
             platform: payload.platform,
-            orderDate: new Date().toISOString().slice(0, 10),
+            orderDate: getCairoTodayISO(),
             status: payload.confirmImmediately ? 'confirmed' : 'draft',
             fulfillmentStatus: payload.fulfillmentStatus,
             subtotal,
@@ -2616,7 +2612,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Offline / local mode
     const sessionId = newUuid();
     const nowIso = new Date().toISOString();
-    const today = nowIso.slice(0, 10);
+    const today = getCairoTodayISO();
     const systemCash = Math.round((Number(payload.systemCash) || 0) * 100) / 100;
     const actualCash = Math.round((Number(payload.actualCash) || 0) * 100) / 100;
     const variance = Math.round((actualCash - systemCash) * 100) / 100;

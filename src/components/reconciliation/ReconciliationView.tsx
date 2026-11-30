@@ -27,6 +27,7 @@ import {
 import { useERP } from '../../context/ERPContext';
 import { getLookupLabels } from '../../data/defaultLookups';
 import { erpDb, formatDisplayIdentifier } from '../../lib/supabase';
+import { formatCairoDateTime, getCairoStampCompact } from '../../utils/cairoTime';
 import { loadLocalReconciliationHistory } from '../../utils/reconciliationStorage';
 import type {
   CashChannelCount,
@@ -86,27 +87,11 @@ const STOCK_REASON_CHIPS = [
 ];
 
 function makeRecNumber(prefix: 'CASH-REC' | 'STK-REC'): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${prefix}-${y}${m}${day}-${hh}${mm}`;
+  return `${prefix}-${getCairoStampCompact()}`;
 }
 
 function formatDateTimeAr(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat('ar-EG', {
-      year: 'numeric',
-      month: 'short',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(iso));
-  } catch {
-    return iso.slice(0, 16).replace('T', ' ');
-  }
+  return formatCairoDateTime(iso, { style: 'short' });
 }
 
 const ITEM_TYPE_LABEL: Record<StockReconciliationItemType, string> = {
@@ -580,7 +565,7 @@ export const ReconciliationView: React.FC = () => {
     const wb = XLSX.utils.book_new();
     const summaryRows = [
       { البند: 'رقم الجرد', القيمة: cashRecNumber },
-      { البند: 'التاريخ', القيمة: new Date().toLocaleString('ar-EG') },
+      { البند: 'التاريخ', القيمة: formatCairoDateTime(new Date(), { style: 'full' }) },
       { البند: 'رأس مال الشركاء', القيمة: cashBookSummary.totalPartnerCapital },
       { البند: 'تحصيلات المبيعات', القيمة: cashBookSummary.totalCollections },
       { البند: 'إجمالي المصروفات والخامات', القيمة: -cashBookSummary.totalExpensesOutflow },

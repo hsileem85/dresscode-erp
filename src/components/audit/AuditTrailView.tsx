@@ -23,6 +23,7 @@ import * as XLSX from 'xlsx';
 import { useConfirm } from '../common/ConfirmDialog';
 import { useERP } from '../../context/ERPContext';
 import { erpDb, formatDisplayIdentifier, resolveAuthIdentifier } from '../../lib/supabase';
+import { formatCairoDateTime, getCairoDateOffsetISO } from '../../utils/cairoTime';
 import type {
   AuditAction,
   AuditLogEntry,
@@ -107,18 +108,7 @@ const ACTION_META: Record<AuditAction, { label: string; badgeClass: string }> = 
 };
 
 function formatDateTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('ar-EG', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
+  return formatCairoDateTime(iso, { style: 'full', includeSeconds: true });
 }
 
 function formatCellValue(v: unknown): string {
@@ -138,9 +128,7 @@ function isDiffEntry(val: unknown): val is { old: unknown; new: unknown } {
 }
 
 function toIsoDateOffset(daysAgo: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return d.toISOString().slice(0, 10);
+  return getCairoDateOffsetISO(daysAgo);
 }
 
 const PAGE_SIZE = 50;

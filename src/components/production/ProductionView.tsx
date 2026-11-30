@@ -24,6 +24,7 @@ import {
   toDecimalQty,
   toWholeQty,
 } from '../../utils/calculations';
+import { getCairoTodayISO, getCairoYear } from '../../utils/cairoTime';
 import {
   openAndPrintDispatchSlip,
   type DispatchMaterialLine,
@@ -86,7 +87,7 @@ export const ProductionView: React.FC = () => {
 
   // Material Dispatch Voucher (إذن تسليم خامات للتصنيع) Modal
   const [dispatchOrder, setDispatchOrder] = useState<ProductionOrder | null>(null);
-  const [dispatchDate, setDispatchDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dispatchDate, setDispatchDate] = useState(() => getCairoTodayISO());
   const [dispatchReturnDate, setDispatchReturnDate] = useState('');
   const [dispatchDeliveredBy, setDispatchDeliveredBy] = useState('');
   const [dispatchMaterials, setDispatchMaterials] = useState<DispatchMaterialLine[]>([]);
@@ -364,7 +365,7 @@ export const ProductionView: React.FC = () => {
       .filter((v) => v.plannedQty > 0);
     if (variants.length === 0) return;
 
-    const batchNumber = `PRD-${new Date().getFullYear()}-${String(
+    const batchNumber = `PRD-${getCairoYear()}-${String(
       state.productionOrders.length + 1
     ).padStart(3, '0')}`;
 
@@ -469,7 +470,7 @@ export const ProductionView: React.FC = () => {
     }
 
     setDispatchOrder(po);
-    setDispatchDate(new Date().toISOString().slice(0, 10));
+    setDispatchDate(getCairoTodayISO());
     setDispatchReturnDate('');
     setDispatchDeliveredBy('');
     setDispatchMaterials(lines);

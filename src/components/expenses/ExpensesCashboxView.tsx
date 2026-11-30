@@ -20,6 +20,7 @@ import {
   formatNumber,
   getTrimUnitCost,
 } from '../../utils/calculations';
+import { getCairoTodayISO } from '../../utils/cairoTime';
 import { Modal } from '../common/Modal';
 
 export const ExpensesCashboxView: React.FC = () => {
@@ -42,14 +43,14 @@ export const ExpensesCashboxView: React.FC = () => {
   const [expCategory, setExpCategory] = useState('متغير');
   const [expIsRaw, setExpIsRaw] = useState(false);
   const [expAmount, setExpAmount] = useState<number>(0);
-  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [expDate, setExpDate] = useState(() => getCairoTodayISO());
   const [expMethod, setExpMethod] = useState('كاش');
   const [expNotes, setExpNotes] = useState('');
 
   // Partner capital form
   const [partnerName, setPartnerName] = useState('رنا');
   const [partnerAmount, setPartnerAmount] = useState<number>(0);
-  const [partnerDate, setPartnerDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [partnerDate, setPartnerDate] = useState(() => getCairoTodayISO());
   const [partnerNotes, setPartnerNotes] = useState('');
 
   const availableMonths = useMemo(() => {

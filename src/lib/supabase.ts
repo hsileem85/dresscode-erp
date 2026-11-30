@@ -32,6 +32,7 @@ import type {
   UserRoleRecord,
   Workshop,
 } from '../types/erp';
+import { getCairoTodayISO, toCairoISODate } from '../utils/cairoTime';
 import { matchesSmartQuery } from '../utils/search';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim();
@@ -328,7 +329,7 @@ export async function fetchFullERPState(): Promise<{
     quickAccessoriesCost: Number(m.quick_accessories_cost) || 0,
     initialStock: Number(m.initial_stock) || 0,
     notes: m.notes || '',
-    updatedAt: String(m.updated_at || '').slice(0, 10),
+    updatedAt: toCairoISODate(m.updated_at),
     fabrics: (mFabRes.data || [])
       .filter((f) => f.model_id === m.id)
       .map((f) => ({
@@ -430,7 +431,7 @@ export async function fetchFullERPState(): Promise<{
     allocatedOverheadCost: Number(p.allocated_overhead_cost) || 0,
     actualUnitCogs: Number(p.actual_unit_cogs) || 0,
     notes: p.notes || '',
-    createdAt: String(p.created_at || '').slice(0, 10),
+    createdAt: toCairoISODate(p.created_at),
     variants: (prodVarRes.data || [])
       .filter((pv) => pv.production_order_id === p.id)
       .map((pv) => ({
@@ -1702,7 +1703,7 @@ export const erpDb = {
 
           if (batchNumber) {
             await client.from('expenses').insert({
-              expense_date: new Date().toISOString().slice(0, 10),
+              expense_date: getCairoTodayISO(),
               title: payoutLabel,
               category: 'خامات',
               is_raw_material_purchase: true,
@@ -2445,7 +2446,7 @@ export const erpDb = {
     }`;
     await client.from('expenses').insert({
       id: newUuid(),
-      expense_date: new Date().toISOString().slice(0, 10),
+      expense_date: getCairoTodayISO(),
       title,
       category: 'خامات',
       is_raw_material_purchase: true,
@@ -2609,7 +2610,7 @@ export const erpDb = {
     const client = db();
     const sessionId = newUuid();
     const nowIso = new Date().toISOString();
-    const today = nowIso.slice(0, 10);
+    const today = getCairoTodayISO();
     const systemCash = Math.round((Number(payload.systemCash) || 0) * 100) / 100;
     const actualCash = Math.round((Number(payload.actualCash) || 0) * 100) / 100;
     const variance = Math.round((actualCash - systemCash) * 100) / 100;

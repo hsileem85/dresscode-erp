@@ -29,6 +29,12 @@ import * as XLSX from 'xlsx';
 import { useERP } from '../../context/ERPContext';
 import type { TrimSupplyGroup } from '../../types/erp';
 import {
+  getCairoMonthStartISO,
+  getCairoTodayISO,
+  getCairoYear,
+  toCairoISODate,
+} from '../../utils/cairoTime';
+import {
   calculateModelCost,
   FABRIC_UNIT_LABELS,
   formatMoney,
@@ -75,26 +81,24 @@ function getPeriodBounds(
   customFrom: string,
   customTo: string
 ): { from: string | null; to: string | null } {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
+  const today = getCairoTodayISO();
+  const y = getCairoYear();
   if (period === 'this_month') {
     return {
-      from: `${y}-${String(m + 1).padStart(2, '0')}-01`,
-      to: now.toISOString().slice(0, 10),
+      from: getCairoMonthStartISO(0),
+      to: today,
     };
   }
   if (period === 'last_3m') {
-    const start = new Date(y, m - 2, 1);
     return {
-      from: start.toISOString().slice(0, 10),
-      to: now.toISOString().slice(0, 10),
+      from: getCairoMonthStartISO(2),
+      to: today,
     };
   }
   if (period === 'this_year') {
     return {
       from: `${y}-01-01`,
-      to: now.toISOString().slice(0, 10),
+      to: today,
     };
   }
   if (period === 'custom') {
@@ -108,7 +112,7 @@ function getPeriodBounds(
 
 function inDateRange(dateStr: string | undefined, from: string | null, to: string | null): boolean {
   if (!from && !to) return true;
-  const d = (dateStr || '').slice(0, 10);
+  const d = toCairoISODate(dateStr);
   if (!d) return false;
   if (from && d < from) return false;
   if (to && d > to) return false;
@@ -678,7 +682,7 @@ export const ReportsView: React.FC = () => {
       const qtyDelta = Number(mv.qtyDelta) || 0;
       const unitCost = Number(mv.unitCost) || 0;
       const valueDelta = qtyDelta * unitCost;
-      const dateStr = (mv.createdAt || '').slice(0, 10);
+      const dateStr = toCairoISODate(mv.createdAt);
 
       return {
         ...mv,
@@ -1014,7 +1018,7 @@ export const ReportsView: React.FC = () => {
     );
     XLSX.utils.book_append_sheet(wb, custSheet, 'العملاء والذمم');
 
-    const dateTag = new Date().toISOString().slice(0, 10);
+    const dateTag = getCairoTodayISO();
     XLSX.writeFile(wb, `DressCode_Executive_Reports_${dateTag}.xlsx`);
   };
 

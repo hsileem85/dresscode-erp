@@ -13,25 +13,12 @@ import {
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import type { NavTab } from '../../types/erp';
+import { formatCairoDateTime } from '../../utils/cairoTime';
 import { exportFullERPToExcel } from '../../utils/excel';
 
 interface TopBarProps {
   onOpenMobile: () => void;
   onOpenSettings: () => void;
-}
-
-function formatDateTimeBadge(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  const time = d.toLocaleTimeString('ar-EG', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  return `${dd}/${mm}/${yyyy} • ${time}`;
 }
 
 const PAGE_META: Record<NavTab, { title: string; subtitle: string }> = {
@@ -118,11 +105,11 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile, onOpenSettings }) 
   } = useERP();
   const meta = PAGE_META[activeTab];
 
-  const lastLoginText = formatDateTimeBadge(lastLoginAt);
-  const lastTxText = formatDateTimeBadge(lastTransactionAt);
+  const lastLoginText = formatCairoDateTime(lastLoginAt);
+  const lastTxText = formatCairoDateTime(lastTransactionAt);
   const lastTxTooltip = lastTransactionDetail
-    ? `آخر معاملة: ${lastTransactionDetail} (${lastTxText}) — اضغط لفتح سجل التدقيق`
-    : `آخر معاملة على النظام: ${lastTxText} — اضغط لفتح سجل التدقيق`;
+    ? `آخر معاملة: ${lastTransactionDetail} (${lastTxText} بتوقيت القاهرة) — اضغط لفتح سجل التدقيق`
+    : `آخر معاملة على النظام: ${lastTxText} (بتوقيت القاهرة) — اضغط لفتح سجل التدقيق`;
 
   const handleQuickToggleTheme = () => {
     setThemePreference(resolvedTheme === 'dark' ? 'light' : 'dark');
@@ -155,7 +142,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile, onOpenSettings }) 
           <div className="hidden xl:flex items-center gap-2">
             <div
               className="flex items-center gap-1.5 text-[11px] bg-[#FAF9F7] border border-[#E5E3DD] rounded-lg px-2.5 py-1.5"
-              title={`آخر تسجيل دخول: ${lastLoginText}`}
+              title={`آخر تسجيل دخول: ${lastLoginText} (بتوقيت القاهرة)`}
             >
               <LogIn className="w-3.5 h-3.5 text-[#A67C52] shrink-0" />
               <span className="text-[#6E6C66] font-medium">آخر دخول:</span>
@@ -179,7 +166,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile, onOpenSettings }) 
               type="button"
               onClick={() => void refreshFromCloud()}
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-emerald-100"
-              title="مزامنة فورية مع PostgreSQL"
+              title="مزامنة فورية مع PostgreSQL (آخر حفظ بتوقيت القاهرة)"
             >
               {syncing ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-700" />
@@ -193,7 +180,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile, onOpenSettings }) 
           ) : (
             <div
               className="hidden md:flex items-center gap-1.5 text-xs text-[#6E6C66] bg-[#FAF9F7] border border-[#E5E3DD] rounded-lg px-3 py-1.5"
-              title="يتم حفظ التعديلات محلياً في المتصفح"
+              title="يتم حفظ التعديلات محلياً في المتصفح (بتوقيت القاهرة)"
             >
               <CheckCircle2 className="w-3.5 h-3.5 text-[#A67C52]" />
               <span>حفظ محلي • {lastSavedAt}</span>

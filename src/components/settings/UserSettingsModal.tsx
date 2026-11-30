@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { formatDisplayIdentifier } from '../../lib/supabase';
+import { formatCairoDateTime } from '../../utils/cairoTime';
 import type { ThemePreference } from '../../utils/theme';
 import { Modal } from '../common/Modal';
 
@@ -26,14 +27,7 @@ interface UserSettingsModalProps {
 type SettingsTab = 'appearance' | 'security';
 
 function formatLoginDateTime(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  const time = d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
-  return `${dd}/${mm}/${yyyy} • ${time}`;
+  return formatCairoDateTime(iso);
 }
 
 function getPasswordStrength(pw: string): {
