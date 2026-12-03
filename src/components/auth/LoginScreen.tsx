@@ -14,7 +14,7 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
-import { resolveAuthIdentifier, supabase } from '../../lib/supabase';
+import { erpDb, resolveAuthIdentifier, supabase } from '../../lib/supabase';
 
 interface LoginScreenProps {
   recoveryMode?: boolean;
@@ -115,6 +115,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     !recoveryMode && initialCallbackError?.openForgot ? 'forgot' : 'signin'
   );
   const [identifier, setIdentifier] = useState('');
+  const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -279,27 +280,44 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           return;
         }
         const cleanDisplay = isPlainUsername ? rawId.toLowerCase().replace(/\s+/g, '') : rawId;
+        const cleanFullName = fullName.trim();
+        const metadata: Record<string, string> = {};
+        if (cleanFullName) {
+          metadata.full_name = cleanFullName;
+        } else if (isPlainUsername) {
+          metadata.full_name = cleanDisplay;
+        }
+        if (isPlainUsername) {
+          metadata.username = cleanDisplay;
+        }
+
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: resolvedEmail,
           password,
           options: {
             emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
-            data: isPlainUsername
-              ? { username: cleanDisplay, full_name: cleanDisplay }
-              : undefined,
+            data: Object.keys(metadata).length > 0 ? metadata : undefined,
           },
         });
         if (signUpError) {
           setError(formatAuthError(signUpError.message));
           return;
         }
+
+        // Notify admins via Supabase Edge Function (Resend) — non-blocking & deduplicated server-side
+        void erpDb.notifyAdminNewSignup({
+          email: resolvedEmail,
+          displayName: cleanFullName || cleanDisplay,
+        });
+
+        setFullName('');
         if (data.session) {
           return;
         }
         setInfo(
           isPlainUsername
-            ? `تم إنشاء حساب «${cleanDisplay}»! لأن الحساب بدون إيميل حقيقي، فعّله بنقرة واحدة من لوحة Supabase (Authentication → Users) أو عبر ملف 020_username_admin_account.sql ثم سجّل الدخول.`
-            : 'تم إنشاء الحساب بنجاح! افتح بريدك الإلكتروني واضغط على رابط التفعيل من Supabase، ثم عد وسجّل الدخول.'
+            ? `تم تسجيل طلب إنشاء الحساب «${cleanDisplay}» وإرسال إشعار بريدي لمدير النظام! لن يتم تفعيل الدخول إلا بعد موافقة الأدمن.`
+            : 'تم تسجيل طلب إنشاء الحساب وإرسال إشعار بريدي لمدير النظام للمراجعة والموافقة! لن يُفعّل الدخول إلى النظام إلا بعد اعتماد الأدمن لطلبك.'
         );
         setMode('signin');
       } else {
@@ -596,6 +614,37 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
 
               <form onSubmit={handleSubmit} className="space-y-4">
+                {mode === 'signup' && (
+                  <>
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2 leading-relaxed">
+                      <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                      <span>
+                        التسجيل متاح للأعضاء الجدد، وبعد إرسال الطلب سيتم إشعار مدير النظام بالبريد
+                        الإلكتروني ولن يُفعّل الحساب إلا بعد موافقة الأدمن.
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1A1A1E] mb-1.5">
+                        الاسم الكامل / القسم{' '}
+                        <span className="text-[#6E6C66] font-normal">(لتعريف مدير النظام بطلبك)</span>
+                      </label>
+                      <div className="relative">
+                        <UserPlus className="w-4 h-4 text-[#9C9990] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          required
+                          autoComplete="name"
+                          value={fullName}
+                          onChange={(e) => setFullName(e.target.value)}
+                          placeholder="مثال: سارة أحمد — المبيعات"
+                          className="w-full rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] pr-10 pl-3.5 py-2.5 text-sm focus:outline-none focus:border-[#A67C52]"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 <div>
                   <label className="block text-xs font-semibold text-[#1A1A1E] mb-1.5">
                     {mode === 'forgot'
@@ -703,7 +752,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       </>
                     )
                   ) : mode === 'signup' ? (
-                    'إنشاء الحساب الآن'
+                    'إرسال طلب إنشاء الحساب للموافقة'
                   ) : (
                     'تسجيل الدخول إلى النظام'
                   )}

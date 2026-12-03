@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_LOOKUPS } from '../data/defaultLookups';
 import type {
+  ApprovalStatus,
   AuditAction,
   AuditLogEntry,
   AuditLogStats,
@@ -28,6 +29,7 @@ import type {
   StockReconciliationPayload,
   Supplier,
   TrimAccessory,
+  UserAccessStatus,
   UserRole,
   UserRoleRecord,
   Workshop,
@@ -2491,27 +2493,68 @@ export const erpDb = {
   },
 
   async getMyUserRole(userEmail?: string | null): Promise<UserRole> {
+    const access = await this.getMyAccessStatus(userEmail);
+    return access.role;
+  },
+
+  async getMyAccessStatus(userEmail?: string | null): Promise<UserAccessStatus> {
     const cleanEmail = (userEmail || '').trim().toLowerCase();
     const isBuiltInAdmin = cleanEmail === `admin@${INTERNAL_USERNAME_DOMAIN}`;
 
+    if (isBuiltInAdmin) {
+      return { role: 'admin', approvalStatus: 'approved', displayName: 'admin' };
+    }
+
+    // Preferred path (Migration 026): atomic SECURITY DEFINER RPC
+    const { data: rpcData, error: rpcErr } = await db().rpc('get_my_access_status');
+    if (!rpcErr && rpcData && typeof rpcData === 'object') {
+      const obj = rpcData as Record<string, unknown>;
+      const rawStatus = String(obj.approval_status || 'pending');
+      const approvalStatus: ApprovalStatus =
+        rawStatus === 'approved' || rawStatus === 'rejected' ? rawStatus : 'pending';
+      const role: UserRole = obj.role === 'admin' && approvalStatus === 'approved' ? 'admin' : 'staff';
+      return {
+        role,
+        approvalStatus,
+        displayName: typeof obj.display_name === 'string' ? obj.display_name : undefined,
+        requestedAt: typeof obj.requested_at === 'string' ? obj.requested_at : null,
+        approvedAt: typeof obj.approved_at === 'string' ? obj.approved_at : null,
+        requestNotes: typeof obj.request_notes === 'string' ? obj.request_notes : null,
+      };
+    }
+
+    // Fallback (before Migration 026 is executed): read user_roles directly
     if (cleanEmail) {
       const { data: rows, error: tblErr } = await db()
         .from('user_roles')
-        .select('role')
+        .select('*')
         .ilike('email', cleanEmail)
         .limit(1);
 
       if (!tblErr) {
-        const row = rows?.[0];
+        const row = rows?.[0] as Record<string, unknown> | undefined;
         if (row) {
-          return row.role === 'admin' ? 'admin' : 'staff';
+          const hasApprovalCol = 'approval_status' in row && row.approval_status != null;
+          const rawStatus = String(row.approval_status || 'approved');
+          const approvalStatus: ApprovalStatus = hasApprovalCol
+            ? rawStatus === 'approved' || rawStatus === 'rejected'
+              ? rawStatus
+              : 'pending'
+            : 'approved';
+          return {
+            role: row.role === 'admin' && approvalStatus === 'approved' ? 'admin' : 'staff',
+            approvalStatus,
+            displayName: typeof row.display_name === 'string' ? row.display_name : undefined,
+            requestedAt: typeof row.requested_at === 'string' ? row.requested_at : null,
+            approvedAt: typeof row.approved_at === 'string' ? row.approved_at : null,
+            requestNotes: typeof row.request_notes === 'string' ? row.request_notes : null,
+          };
         }
-        return isBuiltInAdmin ? 'admin' : 'staff';
+        return { role: 'staff', approvalStatus: 'approved' };
       }
     }
 
-    // Fallback if user_roles table isn't created yet
-    return isBuiltInAdmin ? 'admin' : 'staff';
+    return { role: 'staff', approvalStatus: 'approved' };
   },
 
   async fetchUserRoles(): Promise<{ rows: UserRoleRecord[]; missingTable: boolean }> {
@@ -2529,18 +2572,53 @@ export const erpDb = {
     }
     return {
       missingTable: false,
-      rows: (data || []).map((r) => ({
-        email: String(r.email || ''),
-        role: r.role === 'staff' ? 'staff' : 'admin',
-        displayName: r.display_name || '',
-        updatedAt: r.updated_at || '',
-      })),
+      rows: (data || []).map((r) => {
+        const rawStatus = String(r.approval_status || 'approved');
+        const approvalStatus: ApprovalStatus =
+          rawStatus === 'pending' || rawStatus === 'rejected' ? rawStatus : 'approved';
+        return {
+          email: String(r.email || ''),
+          role: r.role === 'staff' ? 'staff' : 'admin',
+          displayName: r.display_name || '',
+          approvalStatus,
+          requestedAt: r.requested_at || null,
+          approvedAt: r.approved_at || null,
+          approvedBy: r.approved_by || null,
+          requestNotes: r.request_notes || null,
+          notifiedAt: r.notified_at || null,
+          updatedAt: r.updated_at || '',
+        };
+      }),
     };
+  },
+
+  async fetchPendingApprovalsCount(): Promise<number> {
+    const { count, error } = await db()
+      .from('user_roles')
+      .select('email', { count: 'exact', head: true })
+      .eq('approval_status', 'pending');
+    if (error) return 0;
+    return Number(count) || 0;
   },
 
   async upsertUserRole(email: string, role: UserRole, displayName = ''): Promise<void> {
     const cleanEmail = resolveAuthIdentifier(email);
     if (!cleanEmail) throw new Error('اسم المستخدم أو البريد الإلكتروني مطلوب');
+
+    // Prefer approve_user_account RPC so manually added roles are automatically approved & confirmed
+    const { error: rpcErr } = await db().rpc('approve_user_account', {
+      p_email: cleanEmail,
+      p_role: role,
+      p_display_name: displayName.trim() || formatDisplayIdentifier(cleanEmail) || null,
+    });
+    if (!rpcErr) return;
+
+    const missingFn =
+      rpcErr.code === '42883' ||
+      rpcErr.code === 'PGRST202' ||
+      rpcErr.message?.includes('approve_user_account');
+    if (!missingFn) throw rpcErr;
+
     const { error } = await db().from('user_roles').upsert(
       {
         email: cleanEmail,
@@ -2551,6 +2629,106 @@ export const erpDb = {
       { onConflict: 'email' }
     );
     if (error) throw error;
+  },
+
+  async approveUserAccount(
+    email: string,
+    role: UserRole = 'staff',
+    displayName = ''
+  ): Promise<void> {
+    const cleanEmail = resolveAuthIdentifier(email);
+    if (!cleanEmail) throw new Error('اسم المستخدم أو البريد الإلكتروني مطلوب');
+
+    const { error: rpcErr } = await db().rpc('approve_user_account', {
+      p_email: cleanEmail,
+      p_role: role,
+      p_display_name: displayName.trim() || null,
+    });
+
+    if (rpcErr) {
+      const missingFn =
+        rpcErr.code === '42883' ||
+        rpcErr.code === 'PGRST202' ||
+        rpcErr.message?.includes('approve_user_account');
+      if (!missingFn) throw rpcErr;
+
+      const { error } = await db().from('user_roles').upsert(
+        {
+          email: cleanEmail,
+          role,
+          display_name: displayName.trim() || formatDisplayIdentifier(cleanEmail) || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'email' }
+      );
+      if (error) throw error;
+    }
+
+    // Best-effort: email the approved member if they registered with a real email address
+    if (cleanEmail.includes('@') && !isInternalUsernameEmail(cleanEmail)) {
+      try {
+        await db().functions.invoke('notify-admin-signup', {
+          body: {
+            event: 'approved',
+            email: cleanEmail,
+            role,
+            displayName: displayName.trim() || formatDisplayIdentifier(cleanEmail),
+          },
+        });
+      } catch {
+        // Non-blocking: approval already succeeded in DB
+      }
+    }
+  },
+
+  async rejectUserAccount(email: string): Promise<void> {
+    const cleanEmail = resolveAuthIdentifier(email);
+    if (!cleanEmail) throw new Error('اسم المستخدم أو البريد الإلكتروني مطلوب');
+
+    const { error: rpcErr } = await db().rpc('reject_user_account', {
+      p_email: cleanEmail,
+    });
+    if (!rpcErr) return;
+
+    const missingFn =
+      rpcErr.code === '42883' ||
+      rpcErr.code === 'PGRST202' ||
+      rpcErr.message?.includes('reject_user_account');
+    if (!missingFn) throw rpcErr;
+
+    const { error } = await db().from('user_roles').delete().eq('email', cleanEmail);
+    if (error) throw error;
+  },
+
+  async notifyAdminNewSignup(payload: {
+    email: string;
+    displayName?: string;
+    requestNotes?: string;
+  }): Promise<{ sent: boolean; skipped?: boolean; reason?: string }> {
+    if (!supabase) return { sent: false, skipped: true, reason: 'Supabase not configured' };
+    try {
+      const { data, error } = await supabase.functions.invoke('notify-admin-signup', {
+        body: {
+          email: payload.email.trim().toLowerCase(),
+          displayName: payload.displayName?.trim() || '',
+          requestNotes: payload.requestNotes?.trim() || '',
+        },
+      });
+      if (error) {
+        return { sent: false, reason: error.message };
+      }
+      const obj = (data || {}) as { sent?: boolean; skipped?: boolean; reason?: string };
+      return {
+        sent: Boolean(obj.sent),
+        skipped: obj.skipped,
+        reason: obj.reason,
+      };
+    } catch (err) {
+      return {
+        sent: false,
+        reason: err instanceof Error ? err.message : 'Notification function unreachable',
+      };
+    }
   },
 
   async deleteUserRole(email: string): Promise<void> {

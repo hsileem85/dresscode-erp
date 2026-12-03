@@ -436,10 +436,27 @@ export interface AuditLogStats {
 
 export type UserRole = 'admin' | 'staff';
 
+export type ApprovalStatus = 'approved' | 'pending' | 'rejected';
+
+export interface UserAccessStatus {
+  role: UserRole;
+  approvalStatus: ApprovalStatus;
+  displayName?: string;
+  requestedAt?: string | null;
+  approvedAt?: string | null;
+  requestNotes?: string | null;
+}
+
 export interface UserRoleRecord {
   email: string;
   role: UserRole;
   displayName?: string;
+  approvalStatus: ApprovalStatus;
+  requestedAt?: string | null;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  requestNotes?: string | null;
+  notifiedAt?: string | null;
   updatedAt?: string;
 }
 

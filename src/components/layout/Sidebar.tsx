@@ -179,6 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setCurrency,
     user,
     userRole,
+    pendingApprovalsCount,
     cloudConnected,
     signOut,
     setOfflineMode,
@@ -249,6 +250,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {section.items.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
+                const showPendingBadge =
+                  item.id === 'audit' && userRole === 'admin' && pendingApprovalsCount > 0;
                 return (
                   <button
                     key={item.id}
@@ -271,16 +274,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <span className="text-xs sm:text-sm font-semibold leading-snug truncate">
                           {item.label}
                         </span>
-                        {item.badge && (
+                        {showPendingBadge ? (
                           <span
-                            className={`shrink-0 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
-                              isActive
-                                ? 'bg-white/20 text-white'
-                                : 'bg-[#A67C52]/25 text-[#DFB88C]'
-                            }`}
+                            className="shrink-0 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-[#1A1A1E] tabular-nums"
+                            title={`${pendingApprovalsCount} طلب تسجيل جديد بانتظار موافقة الأدمن`}
                           >
-                            {item.badge}
+                            {pendingApprovalsCount} طلب
                           </span>
+                        ) : (
+                          item.badge && (
+                            <span
+                              className={`shrink-0 text-[9px] font-extrabold px-1.5 py-0.5 rounded-full ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-[#A67C52]/25 text-[#DFB88C]'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )
                         )}
                       </div>
                       <div

@@ -2,21 +2,26 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Archive,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Database,
   Download,
   FileJson,
   FileSpreadsheet,
   History,
+  MailCheck,
   RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   User as UserIcon,
+  UserCheck,
   UserCog,
   UserPlus,
+  UserX,
   X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -134,7 +139,7 @@ function toIsoDateOffset(daysAgo: number): string {
 const PAGE_SIZE = 50;
 
 export const AuditTrailView: React.FC = () => {
-  const { cloudConnected, userRole, user } = useERP();
+  const { cloudConnected, userRole, user, refreshPendingApprovalsCount } = useERP();
   const confirmAction = useConfirm();
 
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
@@ -301,11 +306,61 @@ export const AuditTrailView: React.FC = () => {
       setRoleDisplayName('');
       setRoleValue('staff');
       setFeedbackMsg(
-        `تم حفظ صلاحية ${displayId} كـ «${roleValue === 'admin' ? 'مدير (Admin)' : 'مدخل بيانات (Staff)'}».`
+        `تم حفظ واعتماد صلاحية ${displayId} كـ «${roleValue === 'admin' ? 'مدير (Admin)' : 'مدخل بيانات (Staff)'}».`
       );
-      await loadData();
+      await Promise.all([loadData(), refreshPendingApprovalsCount()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذّر حفظ الصلاحية');
+    } finally {
+      setRoleSaving(false);
+    }
+  };
+
+  const handleApproveUser = async (record: UserRoleRecord, targetRole: UserRole) => {
+    const displayId = formatDisplayIdentifier(record.email);
+    setRoleSaving(true);
+    setErrorMsg(null);
+    try {
+      await erpDb.approveUserAccount(record.email, targetRole, record.displayName || '');
+      setFeedbackMsg(
+        `تم اعتماد وتفعيل حساب ${record.displayName || displayId} (${displayId}) بصلاحية «${
+          targetRole === 'admin' ? 'مدير (Admin)' : 'مدخل بيانات (Staff)'
+        }» بنجاح ✓`
+      );
+      await Promise.all([loadData(), refreshPendingApprovalsCount()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'تعذّر اعتماد الحساب');
+    } finally {
+      setRoleSaving(false);
+    }
+  };
+
+  const handleRejectUser = async (record: UserRoleRecord) => {
+    const displayId = formatDisplayIdentifier(record.email);
+    const isPending = record.approvalStatus === 'pending';
+    const ok = await confirmAction({
+      title: isPending ? 'تأكيد رفض طلب التسجيل' : 'تأكيد إيقاف تفعيل الحساب',
+      message: isPending
+        ? `هل تريد رفض طلب التسجيل للمستخدم «${record.displayName || displayId}» (${displayId})؟`
+        : `هل تريد إيقاف تفعيل حساب «${record.displayName || displayId}» (${displayId})؟`,
+      detail:
+        'لن يتمكن المستخدم من الدخول إلى النظام أو عرض أي بيانات حتى يعيد مدير النظام اعتماده لاحقاً.',
+      confirmLabel: isPending ? 'نعم، رفض الطلب' : 'نعم، إيقاف الحساب',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setRoleSaving(true);
+    setErrorMsg(null);
+    try {
+      await erpDb.rejectUserAccount(record.email);
+      setFeedbackMsg(
+        isPending
+          ? `تم رفض طلب التسجيل للحساب ${displayId}.`
+          : `تم إيقاف تفعيل الحساب ${displayId} وإنهاء جلساته النشطة.`
+      );
+      await Promise.all([loadData(), refreshPendingApprovalsCount()]);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'تعذّر رفض الحساب');
     } finally {
       setRoleSaving(false);
     }
@@ -315,7 +370,7 @@ export const AuditTrailView: React.FC = () => {
     const displayId = formatDisplayIdentifier(email);
     const ok = await confirmAction({
       title: 'إزالة قيد الصلاحية',
-      message: `هل تريد إزالة قيد الصلاحية للمستخدم (${displayId})؟ سيعود المستخدم غير المدرج إلى الصلاحية الافتراضية.`,
+      message: `هل تريد إزالة قيد الصلاحية للمستخدم (${displayId})؟ سيعود المستخدم غير المدرج إلى حالة انتظار الموافقة.`,
       confirmLabel: 'نعم، إزالة',
       tone: 'warning',
     });
@@ -324,8 +379,8 @@ export const AuditTrailView: React.FC = () => {
     setErrorMsg(null);
     try {
       await erpDb.deleteUserRole(email);
-      setFeedbackMsg(`تمت إزالة قيد الصلاحية للمستخدم ${displayId}.`);
-      await loadData();
+      setFeedbackMsg(`تمت إزالة سجل الصلاحية للمستخدم ${displayId}.`);
+      await Promise.all([loadData(), refreshPendingApprovalsCount()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذّر إزالة الصلاحية');
     } finally {
@@ -642,147 +697,291 @@ export const AuditTrailView: React.FC = () => {
         </div>
       )}
 
-      {/* User Role Management Panel (Admin Only) */}
-      {userRole === 'admin' && (
-        <div className="bg-white rounded-2xl border border-[#E5E3DD] p-4 sm:p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F0EFEA]">
-            <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-xl bg-[#F6EFE7] text-[#A67C52] flex items-center justify-center shrink-0">
-                <UserCog className="w-4 h-4" />
-              </span>
-              <div>
-                <h2 className="text-sm font-bold text-[#1A1A1E]">
-                  إدارة صلاحيات المستخدمين (مدير / مدخل بيانات)
-                </h2>
-                <p className="text-[11px] text-[#6E6C66]">
-                  حساب «مدخل البيانات (Staff)» يسجّل الطلبات والمشتريات والتصنيع والمصروفات، ويُخفى
-                  عنه الحذف النهائي وتغيير التسعير الجماعي وتفريغ السجلات.
-                </p>
+      {/* User Role & Signup Approvals Management Panel (Admin Only) */}
+      {userRole === 'admin' && (() => {
+        const pendingRequests = roles.filter((r) => r.approvalStatus === 'pending');
+        const managedUsers = roles.filter((r) => r.approvalStatus !== 'pending');
+        return (
+          <div className="bg-white rounded-2xl border border-[#E5E3DD] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F0EFEA]">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-[#F6EFE7] text-[#A67C52] flex items-center justify-center shrink-0">
+                  <UserCog className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-[#1A1A1E]">
+                    طلبات التسجيل الجديدة وإدارة صلاحيات المستخدمين
+                  </h2>
+                  <p className="text-[11px] text-[#6E6C66]">
+                    أي عضو جديد يسجّل في النظام يظل معلّقاً حتى موافقة الأدمن مع إرسال إشعار بريدي
+                    للإدارة. حساب «مدخل البيانات (Staff)» يُخفى عنه الحذف النهائي وتفريغ السجلات.
+                  </p>
+                </div>
               </div>
-            </div>
-            <span className="text-[11px] font-semibold text-[#8E6742] bg-[#FBF8F4] border border-[#E6D5C3] px-2.5 py-1 rounded-full">
-              حساب «admin» هو المدير الافتراضي، وأي بريد إلكتروني غير مُسجّل كمدير يُعامل تلقائياً كـ «مدخل بيانات (Staff)»
-            </span>
-          </div>
-
-          {rolesMissingTable ? (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 leading-relaxed">
-              لتفعيل جدول صلاحيات المستخدمين وسداد الموردين والاستبدال/المرتجع الجزئي، نفّذ ملف
-              التحديث{' '}
-              <code className="font-mono bg-amber-100 px-1.5 py-0.5 rounded font-bold">
-                supabase/migrations/019_workflow_automation_and_roles.sql
-              </code>{' '}
-              مرة واحدة في <strong>Supabase SQL Editor</strong> ثم اضغط «تحديث».
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <form
-                onSubmit={(e) => void handleSaveRole(e)}
-                className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-[#FAF9F7] border border-[#EAE8E2] rounded-xl p-3"
-              >
-                <input
-                  type="text"
-                  required
-                  dir="ltr"
-                  value={roleEmail}
-                  onChange={(e) => setRoleEmail(e.target.value)}
-                  placeholder="admin أو staff1 أو email@example.com"
-                  className="sm:col-span-4 rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
-                />
-                <input
-                  type="text"
-                  value={roleDisplayName}
-                  onChange={(e) => setRoleDisplayName(e.target.value)}
-                  placeholder="الاسم (اختياري — مثال: سارة / المبيعات)"
-                  className="sm:col-span-3 rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs focus:outline-none focus:border-[#A67C52]"
-                />
-                <select
-                  value={roleValue}
-                  onChange={(e) => setRoleValue(e.target.value as UserRole)}
-                  className="sm:col-span-3 rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs font-semibold focus:outline-none focus:border-[#A67C52]"
-                >
-                  <option value="staff">مدخل بيانات (Staff — بدون حذف نهائي)</option>
-                  <option value="admin">مدير (Admin — كامل الصلاحيات)</option>
-                </select>
-                <button
-                  type="submit"
-                  disabled={roleSaving}
-                  className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white text-xs font-bold py-2 px-3 cursor-pointer disabled:opacity-50"
-                >
-                  <UserPlus className="w-3.5 h-3.5 text-[#BD956D]" />
-                  <span>{roleSaving ? 'حفظ...' : 'حفظ الصلاحية'}</span>
-                </button>
-              </form>
-
-              {roles.length > 0 ? (
-                <div className="overflow-x-auto rounded-xl border border-[#EAE8E2]">
-                  <table className="w-full text-xs text-right">
-                    <thead className="bg-[#FAF9F7] text-[#6E6C66] border-b border-[#E5E3DD]">
-                      <tr>
-                        <th className="py-2.5 px-3">اسم المستخدم / البريد</th>
-                        <th className="py-2.5 px-3">الاسم</th>
-                        <th className="py-2.5 px-3">الصلاحية</th>
-                        <th className="py-2.5 px-3">إجراء</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F0EFEA]">
-                      {roles.map((r) => (
-                        <tr key={r.email} className="hover:bg-[#FAF9F7]">
-                          <td className="py-2.5 px-3 font-mono font-semibold text-[#1A1A1E]" dir="ltr">
-                            {formatDisplayIdentifier(r.email)}
-                          </td>
-                          <td className="py-2.5 px-3 text-[#4B4A46]">{r.displayName || '—'}</td>
-                          <td className="py-2.5 px-3">
-                            <span
-                              className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                r.role === 'admin'
-                                  ? 'bg-[#1A1A1E] text-[#DFB88C]'
-                                  : 'bg-sky-50 text-sky-800 border border-sky-200'
-                              }`}
-                            >
-                              {r.role === 'admin' ? 'مدير (Admin)' : 'مدخل بيانات (Staff)'}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={roleSaving}
-                                onClick={() => {
-                                  setRoleEmail(formatDisplayIdentifier(r.email));
-                                  setRoleDisplayName(r.displayName || '');
-                                  setRoleValue(r.role === 'admin' ? 'staff' : 'admin');
-                                }}
-                                className="px-2 py-1 rounded-lg bg-[#F6EFE7] hover:bg-[#EDE0D1] text-[#8E6742] text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                              >
-                                تبديل لـ {r.role === 'admin' ? 'Staff' : 'Admin'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={roleSaving}
-                                onClick={() => void handleDeleteRole(r.email)}
-                                aria-label="إزالة الصلاحية"
-                                className="p-1 text-[#9C9990] hover:text-red-600 cursor-pointer disabled:opacity-50"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              {pendingRequests.length > 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-900 bg-amber-100 border border-amber-300 px-3 py-1 rounded-full">
+                  <Clock className="w-3.5 h-3.5 text-amber-700" />
+                  <span>{pendingRequests.length} طلب بانتظار موافقتك</span>
+                </span>
               ) : (
-                <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE8E2] px-4 py-3 text-xs text-[#6E6C66]">
-                  لم يتم تقييد أي بريد إلكتروني بصلاحية «مدخل بيانات» بعد. لإضافة موظف بصلاحية
-                  محدودة، أدخل بريده المسجل في Supabase أعلاه واختر «مدخل بيانات (Staff)».
-                </div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>لا توجد طلبات تسجيل معلّقة حالياً</span>
+                </span>
               )}
             </div>
-          )}
-        </div>
-      )}
+
+            {rolesMissingTable ? (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 leading-relaxed">
+                لتفعيل نظام الموافقة على التسجيل وإدارة الصلاحيات، نفّذ ملف التحديث{' '}
+                <code className="font-mono bg-amber-100 px-1.5 py-0.5 rounded font-bold">
+                  supabase/migrations/026_user_approval_and_signup_notifications.sql
+                </code>{' '}
+                مرة واحدة في <strong>Supabase SQL Editor</strong> ثم اضغط «تحديث».
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Pending Signup Requests Queue */}
+                {pendingRequests.length > 0 && (
+                  <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/60 p-3.5 sm:p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-amber-950">
+                        <UserCheck className="w-4 h-4 text-amber-700" />
+                        <span>طلبات التسجيل المعلّقة (بانتظار موافقة الأدمن)</span>
+                      </div>
+                      <span className="text-[11px] text-amber-800">
+                        لن يتمكن أي متقدم من الدخول إلا بعد الضغط على «اعتماد»
+                      </span>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {pendingRequests.map((req) => (
+                        <div
+                          key={req.email}
+                          className="rounded-xl bg-white border border-amber-200 p-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-[#1A1A1E]">
+                                {req.displayName || formatDisplayIdentifier(req.email)}
+                              </span>
+                              <span
+                                className="font-mono text-xs text-[#6E6C66] bg-[#FAF9F7] border border-[#EAE8E2] px-2 py-0.5 rounded-md"
+                                dir="ltr"
+                              >
+                                {formatDisplayIdentifier(req.email)}
+                              </span>
+                              {req.notifiedAt && (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full"
+                                  title={`تم إرسال إشعار بريدي في ${formatCairoDateTime(req.notifiedAt)}`}
+                                >
+                                  <MailCheck className="w-3 h-3" />
+                                  <span>أُرسل إشعار بريدي</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[#6E6C66] flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                              {req.requestedAt && (
+                                <span>
+                                  توقيت الطلب (القاهرة):{' '}
+                                  <strong className="text-[#1A1A1E] tabular-nums">
+                                    {formatCairoDateTime(req.requestedAt)}
+                                  </strong>
+                                </span>
+                              )}
+                              {req.requestNotes && <span>ملاحظات: {req.requestNotes}</span>}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={roleSaving}
+                              onClick={() => void handleApproveUser(req, 'staff')}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <UserCheck className="w-3.5 h-3.5" />
+                              <span>اعتماد (مدخل بيانات)</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={roleSaving}
+                              onClick={() => void handleApproveUser(req, 'admin')}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-[#DFB88C] text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              <span>اعتماد (مدير)</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={roleSaving}
+                              onClick={() => void handleRejectUser(req)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <UserX className="w-3.5 h-3.5" />
+                              <span>رفض</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <form
+                  onSubmit={(e) => void handleSaveRole(e)}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-[#FAF9F7] border border-[#EAE8E2] rounded-xl p-3"
+                >
+                  <input
+                    type="text"
+                    required
+                    dir="ltr"
+                    value={roleEmail}
+                    onChange={(e) => setRoleEmail(e.target.value)}
+                    placeholder="admin أو staff1 أو email@example.com"
+                    className="sm:col-span-4 rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
+                  />
+                  <input
+                    type="text"
+                    value={roleDisplayName}
+                    onChange={(e) => setRoleDisplayName(e.target.value)}
+                    placeholder="الاسم (اختياري — مثال: سارة / المبيعات)"
+                    className="sm:col-span-3 rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs focus:outline-none focus:border-[#A67C52]"
+                  />
+                  <select
+                    value={roleValue}
+                    onChange={(e) => setRoleValue(e.target.value as UserRole)}
+                    className="sm:col-span-3 rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs font-semibold focus:outline-none focus:border-[#A67C52]"
+                  >
+                    <option value="staff">مدخل بيانات (Staff — بدون حذف نهائي)</option>
+                    <option value="admin">مدير (Admin — كامل الصلاحيات)</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={roleSaving}
+                    className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white text-xs font-bold py-2 px-3 cursor-pointer disabled:opacity-50"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-[#BD956D]" />
+                    <span>{roleSaving ? 'حفظ...' : 'اعتماد وحفظ'}</span>
+                  </button>
+                </form>
+
+                {managedUsers.length > 0 ? (
+                  <div className="overflow-x-auto rounded-xl border border-[#EAE8E2]">
+                    <table className="w-full text-xs text-right">
+                      <thead className="bg-[#FAF9F7] text-[#6E6C66] border-b border-[#E5E3DD]">
+                        <tr>
+                          <th className="py-2.5 px-3">اسم المستخدم / البريد</th>
+                          <th className="py-2.5 px-3">الاسم</th>
+                          <th className="py-2.5 px-3">الحالة</th>
+                          <th className="py-2.5 px-3">الصلاحية</th>
+                          <th className="py-2.5 px-3">إجراء</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F0EFEA]">
+                        {managedUsers.map((r) => {
+                          const isPrimaryAdmin =
+                            r.email.trim().toLowerCase() === 'admin@erp.dresscode-clothing.com';
+                          const isRejected = r.approvalStatus === 'rejected';
+                          return (
+                            <tr key={r.email} className="hover:bg-[#FAF9F7]">
+                              <td className="py-2.5 px-3 font-mono font-semibold text-[#1A1A1E]" dir="ltr">
+                                {formatDisplayIdentifier(r.email)}
+                              </td>
+                              <td className="py-2.5 px-3 text-[#4B4A46]">{r.displayName || '—'}</td>
+                              <td className="py-2.5 px-3">
+                                {isRejected ? (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">
+                                    مرفوض / موقوف
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    مفعّل ✓
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <span
+                                  className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                    r.role === 'admin'
+                                      ? 'bg-[#1A1A1E] text-[#DFB88C]'
+                                      : 'bg-sky-50 text-sky-800 border border-sky-200'
+                                  }`}
+                                >
+                                  {r.role === 'admin' ? 'مدير (Admin)' : 'مدخل بيانات (Staff)'}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {isRejected ? (
+                                    <button
+                                      type="button"
+                                      disabled={roleSaving}
+                                      onClick={() => void handleApproveUser(r, 'staff')}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      <UserCheck className="w-3 h-3" />
+                                      <span>إعادة تفعيل</span>
+                                    </button>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={roleSaving}
+                                        onClick={() => {
+                                          setRoleEmail(formatDisplayIdentifier(r.email));
+                                          setRoleDisplayName(r.displayName || '');
+                                          setRoleValue(r.role === 'admin' ? 'staff' : 'admin');
+                                        }}
+                                        className="px-2 py-1 rounded-lg bg-[#F6EFE7] hover:bg-[#EDE0D1] text-[#8E6742] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                      >
+                                        تبديل لـ {r.role === 'admin' ? 'Staff' : 'Admin'}
+                                      </button>
+                                      {!isPrimaryAdmin && (
+                                        <button
+                                          type="button"
+                                          disabled={roleSaving}
+                                          onClick={() => void handleRejectUser(r)}
+                                          title="إيقاف تفعيل الحساب وإنهاء جلساته"
+                                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                                        >
+                                          <UserX className="w-3 h-3" />
+                                          <span>إيقاف</span>
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                                  {!isPrimaryAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={roleSaving}
+                                      onClick={() => void handleDeleteRole(r.email)}
+                                      aria-label="إزالة السجل"
+                                      className="p-1 text-[#9C9990] hover:text-red-600 cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-[#FAF9F7] border border-[#EAE8E2] px-4 py-3 text-xs text-[#6E6C66]">
+                    لا توجد حسابات مفعّلة مسجّلة في الجدول بعد. لإضافة واعتماد عضو مسبقاً، أدخل
+                    بريده أعلاه واضغط «اعتماد وحفظ».
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Smart Search & Filters Bar */}
       {!missingMigration && (

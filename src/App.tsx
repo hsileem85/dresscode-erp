@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AlertCircle, Database, X } from 'lucide-react';
 import { AuditTrailView } from './components/audit/AuditTrailView';
 import { LoginScreen } from './components/auth/LoginScreen';
+import { PendingApprovalScreen } from './components/auth/PendingApprovalScreen';
 import { ConfirmProvider } from './components/common/ConfirmDialog';
 import { BasicDataView } from './components/basicdata/BasicDataView';
 import { CostCalculatorView } from './components/calculator/CostCalculatorView';
@@ -30,6 +31,9 @@ const ERPShell: React.FC = () => {
     activeTab,
     user,
     authChecked,
+    accessChecked,
+    approvalStatus,
+    offlineMode,
     passwordRecoveryMode,
     clearPasswordRecovery,
     migration003Missing,
@@ -54,6 +58,19 @@ const ERPShell: React.FC = () => {
         onRecoveryDone={clearPasswordRecovery}
       />
     );
+  }
+
+  if (isSupabaseConfigured && user && !offlineMode) {
+    if (!accessChecked) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#F7F6F3] text-sm text-[#6E6C66]">
+          جاري التحقق من صلاحية وتفعيل الحساب...
+        </div>
+      );
+    }
+    if (approvalStatus !== 'approved') {
+      return <PendingApprovalScreen />;
+    }
   }
 
   return (

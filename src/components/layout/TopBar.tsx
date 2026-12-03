@@ -9,6 +9,7 @@ import {
   Moon,
   RefreshCw,
   Sun,
+  UserCheck,
   UserCog,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
@@ -93,6 +94,8 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile, onOpenSettings }) 
     activeTab,
     setActiveTab,
     state,
+    userRole,
+    pendingApprovalsCount,
     lastSavedAt,
     lastLoginAt,
     lastTransactionAt,
@@ -138,6 +141,21 @@ export const TopBar: React.FC<TopBarProps> = ({ onOpenMobile, onOpenSettings }) 
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {userRole === 'admin' && pendingApprovalsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('audit')}
+              title={`يوجد ${pendingApprovalsCount} طلب تسجيل جديد بانتظار موافقة الأدمن — اضغط للمراجعة`}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg px-2.5 py-1.5 transition-colors cursor-pointer"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span className="hidden sm:inline">طلبات تسجيل معلّقة</span>
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500 text-white text-[10px] font-extrabold tabular-nums">
+                {pendingApprovalsCount}
+              </span>
+            </button>
+          )}
+
           {/* Last Login & Last Transaction Timestamps (Desktop inline) */}
           <div className="hidden xl:flex items-center gap-2">
             <div

@@ -22,6 +22,7 @@ import {
   type ThemePreference,
 } from '../utils/theme';
 import type {
+  ApprovalStatus,
   CashReconciliationPayload,
   CurrencyCode,
   Customer,
@@ -45,6 +46,7 @@ import type {
   StockReconciliationPayload,
   Supplier,
   TrimAccessory,
+  UserAccessStatus,
   UserRole,
   Workshop,
 } from '../types/erp';
@@ -71,6 +73,15 @@ interface ERPContextValue {
   // Cloud / Auth state
   user: User | null;
   userRole: UserRole;
+  approvalStatus: ApprovalStatus;
+  accessChecked: boolean;
+  accessMeta: {
+    displayName?: string;
+    requestedAt?: string | null;
+    requestNotes?: string | null;
+  } | null;
+  pendingApprovalsCount: number;
+  refreshPendingApprovalsCount: () => Promise<void>;
   authChecked: boolean;
   passwordRecoveryMode: boolean;
   clearPasswordRecovery: () => void;
@@ -338,6 +349,14 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [userRole, setUserRole] = useState<UserRole>(() =>
     isSupabaseConfigured ? 'staff' : 'admin'
   );
+  const [approvalStatus, setApprovalStatus] = useState<ApprovalStatus>('approved');
+  const [accessChecked, setAccessChecked] = useState<boolean>(!isSupabaseConfigured);
+  const [accessMeta, setAccessMeta] = useState<{
+    displayName?: string;
+    requestedAt?: string | null;
+    requestNotes?: string | null;
+  } | null>(null);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState<number>(0);
   const [pendingPoDraft, setPendingPoDraft] = useState<PendingPoDraft | null>(null);
   const [pendingProductionModelId, setPendingProductionModelId] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState<boolean>(!isSupabaseConfigured);
@@ -419,6 +438,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return fallback;
   };
 
+  const refreshPendingApprovalsCount = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      setPendingApprovalsCount(0);
+      return;
+    }
+    try {
+      const count = await erpDb.fetchPendingApprovalsCount();
+      setPendingApprovalsCount(count);
+    } catch {
+      setPendingApprovalsCount(0);
+    }
+  }, []);
+
   const refreshFromCloud = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) return;
     setSyncing(true);
@@ -426,16 +458,43 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const sessionRes = await supabase.auth.getSession();
       const activeEmail = sessionRes.data.session?.user?.email || null;
-      const [{ state: fresh, migration003Missing: missing }, role, lastTx] = await Promise.all([
-        fetchFullERPState(),
-        erpDb.getMyUserRole(activeEmail).catch(() => 'staff' as UserRole),
-        erpDb
-          .fetchLastTransactionMeta()
-          .catch(() => ({ timestamp: null, detail: null })),
-      ]);
+      const access: UserAccessStatus = await erpDb
+        .getMyAccessStatus(activeEmail)
+        .catch(
+          (): UserAccessStatus => ({
+            role: 'staff',
+            approvalStatus: 'pending',
+          })
+        );
+
+      setUserRole(access.role);
+      setApprovalStatus(access.approvalStatus);
+      setAccessMeta({
+        displayName: access.displayName,
+        requestedAt: access.requestedAt ?? null,
+        requestNotes: access.requestNotes ?? null,
+      });
+      setAccessChecked(true);
+
+      // Pending or rejected users must NOT fetch or display operational ERP data
+      if (access.approvalStatus !== 'approved') {
+        setPendingApprovalsCount(0);
+        return;
+      }
+
+      const [{ state: fresh, migration003Missing: missing }, lastTx, pendingCount] =
+        await Promise.all([
+          fetchFullERPState(),
+          erpDb
+            .fetchLastTransactionMeta()
+            .catch(() => ({ timestamp: null, detail: null })),
+          access.role === 'admin'
+            ? erpDb.fetchPendingApprovalsCount().catch(() => 0)
+            : Promise.resolve(0),
+        ]);
       setState(fresh);
-      setUserRole(role);
       setMigration003Missing(missing);
+      setPendingApprovalsCount(pendingCount);
       if (lastTx.timestamp) {
         setLastTransactionAt(lastTx.timestamp);
         setLastTransactionDetail(lastTx.detail);
@@ -447,6 +506,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       stampSaved();
     } catch (err) {
+      setAccessChecked(true);
       setSyncError(extractErrorMessage(err, 'تعذر المزامنة مع PostgreSQL'));
     } finally {
       setSyncing(false);
@@ -459,10 +519,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
-      setUser(data.session?.user ?? null);
+      const sessionUser = data.session?.user ?? null;
+      setUser(sessionUser);
       setAuthChecked(true);
-      if (data.session?.user) {
+      if (sessionUser) {
+        setAccessChecked(false);
         setOfflineMode(false);
+      } else {
+        setAccessChecked(true);
+        setApprovalStatus('approved');
+        setPendingApprovalsCount(0);
       }
     });
 
@@ -470,10 +536,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (event === 'PASSWORD_RECOVERY') {
         setPasswordRecoveryMode(true);
       }
-      setUser(session?.user ?? null);
+      const sessionUser = session?.user ?? null;
+      setUser(sessionUser);
       setAuthChecked(true);
-      if (session?.user) {
+      if (sessionUser) {
+        if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+          setAccessChecked(false);
+        }
         setOfflineMode(false);
+      } else {
+        setAccessChecked(true);
+        setApprovalStatus('approved');
+        setAccessMeta(null);
+        setPendingApprovalsCount(0);
       }
     });
 
@@ -532,6 +607,10 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (supabase) await supabase.auth.signOut();
     setUser(null);
     setUserRole(isSupabaseConfigured ? 'staff' : 'admin');
+    setApprovalStatus('approved');
+    setAccessChecked(true);
+    setAccessMeta(null);
+    setPendingApprovalsCount(0);
     setOfflineMode(false);
   };
 
@@ -2896,6 +2975,11 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearPendingProductionModel,
         user,
         userRole: cloudConnected ? userRole : 'admin',
+        approvalStatus: cloudConnected ? approvalStatus : 'approved',
+        accessChecked: cloudConnected ? accessChecked : true,
+        accessMeta,
+        pendingApprovalsCount: cloudConnected && userRole === 'admin' ? pendingApprovalsCount : 0,
+        refreshPendingApprovalsCount,
         authChecked,
         passwordRecoveryMode,
         clearPasswordRecovery,
