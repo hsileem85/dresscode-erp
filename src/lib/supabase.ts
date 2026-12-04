@@ -779,7 +779,11 @@ export const erpDb = {
     blob: Blob;
     base64: string;
     mimeType?: string;
-  }): Promise<{ url: string | null; provider: 'google_drive' | 'supabase_storage' | 'inline' }> {
+  }): Promise<{
+    url: string | null;
+    provider: 'google_drive' | 'supabase_storage' | 'inline';
+    driveError?: string | null;
+  }> {
     const mimeType = params.mimeType || 'image/webp';
     const ext = mimeType.includes('webp')
       ? 'webp'
@@ -789,8 +793,9 @@ export const erpDb = {
     const cleanSku = (params.sku || 'DC').replace(/[\\/:*?"<>|\s]+/g, '_');
     const cleanName = (params.modelName || 'Model').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
     const fileName = `${cleanSku}_${cleanName}_${Date.now()}.${ext}`;
+    let driveError: string | null = null;
 
-    // 1) Priority A: Direct browser-configured Google Drive Apps Script Web App (instant 5 TB Drive)
+    // 1) Priority A: Direct browser-configured Google Drive Apps Script Web App (instant Drive)
     try {
       const localDriveUrl = (localStorage.getItem('dresscode_gdrive_upload_url_v1') || '').trim();
       const localDriveSecret = (
@@ -809,16 +814,26 @@ export const erpDb = {
           redirect: 'follow',
         });
         const text = await res.text();
-        const parsed = JSON.parse(text) as { ok?: boolean; imageUrl?: string };
+        let parsed: { ok?: boolean; imageUrl?: string; error?: string } = {};
+        try {
+          parsed = JSON.parse(text) as { ok?: boolean; imageUrl?: string; error?: string };
+        } catch {
+          driveError = `رابط Google Drive Web App رد باستجابة غير JSON (HTTP ${res.status}) — تأكد من اختيار "Anyone" في إعدادات Deploy.`;
+        }
         if (parsed.ok && typeof parsed.imageUrl === 'string' && parsed.imageUrl.trim()) {
-          return { url: parsed.imageUrl.trim(), provider: 'google_drive' };
+          return { url: parsed.imageUrl.trim(), provider: 'google_drive', driveError: null };
+        }
+        if (!driveError && parsed.error) {
+          driveError = `Google Drive: ${parsed.error}`;
         }
       }
-    } catch {
-      // Fall through to Edge Function
+    } catch (err) {
+      driveError = `تعذر الاتصال برابط Google Drive المباشر: ${
+        err instanceof Error ? err.message : String(err)
+      }`;
     }
 
-    // 2) Priority B: Shared Supabase Edge Function -> Owner's 5 TB Google Drive
+    // 2) Priority B: Shared Supabase Edge Function -> Owner's Google Drive
     if (supabase) {
       try {
         const { data, error } = await supabase.functions.invoke('upload-design-to-drive', {
@@ -828,12 +843,58 @@ export const erpDb = {
             fileName,
           },
         });
-        const parsed = (data || {}) as { ok?: boolean; imageUrl?: string };
+        const parsed = (data || {}) as {
+          ok?: boolean;
+          imageUrl?: string;
+          error?: string;
+          reason?: string;
+          configured?: boolean;
+        };
         if (!error && parsed.ok && typeof parsed.imageUrl === 'string' && parsed.imageUrl.trim()) {
-          return { url: parsed.imageUrl.trim(), provider: 'google_drive' };
+          return { url: parsed.imageUrl.trim(), provider: 'google_drive', driveError: null };
         }
-      } catch {
-        // Fall through to Supabase Storage
+
+        if (error) {
+          let detail = error.message || 'Edge Function error';
+          const ctx = (error as { context?: Response }).context;
+          if (ctx && typeof ctx.text === 'function') {
+            try {
+              const rawErr = await ctx.clone().text();
+              if (rawErr) {
+                try {
+                  const errJson = JSON.parse(rawErr) as {
+                    error?: string;
+                    message?: string;
+                    msg?: string;
+                  };
+                  detail = errJson.error || errJson.message || errJson.msg || rawErr;
+                } catch {
+                  detail = rawErr.slice(0, 220);
+                }
+              }
+              if (ctx.status === 401 && /invalid jwt/i.test(detail)) {
+                detail =
+                  'HTTP 401 (Invalid JWT) — من لوحة Supabase → Edge Functions → upload-design-to-drive → Details قم بتعطيل "Verify JWT with legacy secret".';
+              } else if (ctx.status === 404) {
+                detail = 'HTTP 404 — دالة upload-design-to-drive غير منشورة بعد على Supabase.';
+              } else if (ctx.status) {
+                detail = `HTTP ${ctx.status}: ${detail}`;
+              }
+            } catch {
+              // ignore body parse failure
+            }
+          }
+          driveError = `تعذر الرفع إلى Google Drive (${detail})`;
+        } else if (parsed.configured === false) {
+          driveError =
+            'أسرار GOOGLE_DRIVE_UPLOAD_URL أو GOOGLE_DRIVE_UPLOAD_SECRET غير مضبوطة في Supabase Secrets.';
+        } else if (parsed.error || parsed.reason) {
+          driveError = `Google Drive: ${parsed.error || parsed.reason}`;
+        }
+      } catch (err) {
+        driveError = `تعذر استدعاء دالة upload-design-to-drive: ${
+          err instanceof Error ? err.message : String(err)
+        }`;
       }
 
       // 3) Priority C: Fallback to Supabase Storage bucket `model-designs`
@@ -849,7 +910,7 @@ export const erpDb = {
         if (!uploadErr) {
           const { data } = supabase.storage.from('model-designs').getPublicUrl(path);
           if (data?.publicUrl) {
-            return { url: data.publicUrl, provider: 'supabase_storage' };
+            return { url: data.publicUrl, provider: 'supabase_storage', driveError };
           }
         }
       } catch {
@@ -857,7 +918,7 @@ export const erpDb = {
       }
     }
 
-    return { url: null, provider: 'inline' };
+    return { url: null, provider: 'inline', driveError };
   },
 
   async upsertModel(m: ProductModel) {

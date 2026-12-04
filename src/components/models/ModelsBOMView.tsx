@@ -176,6 +176,11 @@ export const ModelsBOMView: React.FC = () => {
       if (uploaded.url) {
         finalUrl = uploaded.url;
       }
+      if (uploaded.provider !== 'google_drive' && uploaded.driveError) {
+        setDesignError(
+          `تم حفظ الصورة محلياً/على Supabase مؤقتاً لأن الرفع إلى Google Drive تعذّر: ${uploaded.driveError}`
+        );
+      }
       const updated: ProductModel = {
         ...draft,
         designImageUrl: finalUrl,

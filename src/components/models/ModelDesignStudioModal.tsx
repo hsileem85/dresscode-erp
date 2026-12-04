@@ -309,6 +309,11 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
               ? 'تم الحفظ على Google Drive ✓'
               : 'تم الحفظ على السحابة ✓';
         }
+        if (uploaded.provider !== 'google_drive' && uploaded.driveError) {
+          setErrorMsg(
+            `تم حفظ الصورة بنجاح، لكن تعذر الرفع إلى Google Drive: ${uploaded.driveError}`
+          );
+        }
       }
 
       // Build concise design summary from the latest user prompt + AI notes
