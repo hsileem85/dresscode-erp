@@ -92,6 +92,7 @@ export const ProductionView: React.FC = () => {
   const [dispatchDeliveredBy, setDispatchDeliveredBy] = useState('');
   const [dispatchMaterials, setDispatchMaterials] = useState<DispatchMaterialLine[]>([]);
   const [dispatchShowFinancials, setDispatchShowFinancials] = useState(true);
+  const [dispatchIncludeDesign, setDispatchIncludeDesign] = useState(true);
   const [dispatchInstructions, setDispatchInstructions] = useState('');
 
   // Add / Edit variant form (supports opening finished-goods stock & COGS)
@@ -475,6 +476,7 @@ export const ProductionView: React.FC = () => {
     setDispatchDeliveredBy('');
     setDispatchMaterials(lines);
     setDispatchShowFinancials(true);
+    setDispatchIncludeDesign(Boolean(model?.designImageUrl));
     setDispatchInstructions(po.notes || '');
   };
 
@@ -521,6 +523,8 @@ export const ProductionView: React.FC = () => {
       remainingWorkshop: Math.max(0, totalLabor - paid),
       currency: state.currency,
       instructions: dispatchInstructions,
+      designImageUrl: dispatchIncludeDesign ? model?.designImageUrl || null : null,
+      designNotes: dispatchIncludeDesign ? model?.designPrompt || null : null,
     });
   };
 
@@ -1996,6 +2000,43 @@ export const ProductionView: React.FC = () => {
                 className="w-full rounded-xl border border-[#E5E3DD] px-3 py-2 text-xs"
               />
             </div>
+
+            {(() => {
+              const dispatchModel = state.models.find((m) => m.id === dispatchOrder.modelId);
+              if (dispatchModel?.designImageUrl) {
+                return (
+                  <div className="rounded-xl border border-[#E6D5C3] bg-[#FBF8F4] p-3 flex items-center gap-3">
+                    <img
+                      src={dispatchModel.designImageUrl}
+                      alt={dispatchModel.name}
+                      className="w-16 h-16 rounded-lg object-contain bg-white border border-[#E5E3DD] shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <label className="flex items-center gap-2 text-xs font-bold text-[#1A1A1E] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={dispatchIncludeDesign}
+                          onChange={(e) => setDispatchIncludeDesign(e.target.checked)}
+                          className="accent-[#A67C52]"
+                        />
+                        <span>إرفاق صورة التصميم والباترون المعتمد داخل إذن التسليم المطبوع</span>
+                      </label>
+                      <p className="text-[11px] text-[#7B5836]">
+                        ستُطبع صورة التصميم المحفوظة في بطاقة الموديل مباشرةً أعلى جدول المقاسات لتوضيح
+                        الشكل النهائي للورشة.
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div className="rounded-xl border border-dashed border-[#DFDCD5] bg-[#FAF9F7] px-3 py-2 text-[11px] text-[#6E6C66]">
+                  لا توجد صورة تصميم محفوظة لهذا الموديل بعد — يمكنك تصميمه بالذكاء الاصطناعي
+                  (Gemini AI) أو رفع صورة من شاشة «الموديلات وبطاقة التكلفة» لتُطبع تلقائياً مع إذن
+                  التسليم.
+                </div>
+              );
+            })()}
 
             <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer bg-[#FAF9F7] px-3 py-2 rounded-xl border border-[#E5E3DD]">
               <input

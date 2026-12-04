@@ -38,6 +38,8 @@ export interface DispatchSlipData {
   remainingWorkshop: number;
   currency: CurrencyCode;
   instructions?: string;
+  designImageUrl?: string | null;
+  designNotes?: string | null;
 }
 
 function escapeHtml(value: string): string {
@@ -49,7 +51,21 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function sanitizeImageSrc(url?: string | null): string {
+  const clean = (url || '').trim();
+  if (!clean) return '';
+  if (
+    clean.startsWith('data:image/') ||
+    clean.startsWith('https://') ||
+    clean.startsWith('http://')
+  ) {
+    return clean;
+  }
+  return '';
+}
+
 export function buildDispatchSlipHtml(data: DispatchSlipData): string {
+  const safeDesignImg = sanitizeImageSrc(data.designImageUrl);
   const variantsRows = data.variants
     .map(
       (v, idx) => `
@@ -97,6 +113,29 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
           <div class="fin-lbl">المتبقي المستحق عند الاستلام</div>
           <div class="fin-val bronze">${escapeHtml(formatMoney(data.remainingWorkshop, data.currency))}</div>
         </div>
+      </div>
+    </div>`
+    : '';
+
+  const designSection = safeDesignImg
+    ? `
+    <div class="design-card">
+      <div class="design-card-head">
+        <span>مرجع التصميم والباترون المعتمد للتنفيذ بالورشة</span>
+        <span class="mono">${escapeHtml(data.modelSku)}</span>
+      </div>
+      <div class="design-card-body">
+        <div class="design-img-frame">
+          <img src="${escapeHtml(safeDesignImg)}" alt="تصميم الموديل ${escapeHtml(data.modelName)}" />
+        </div>
+        ${
+          data.designNotes?.trim()
+            ? `<div class="design-notes">
+                <strong>تفاصيل التصميم والباترون:</strong>
+                <div>${escapeHtml(data.designNotes.trim()).replace(/\n/g, '<br/>')}</div>
+              </div>`
+            : ''
+        }
       </div>
     </div>`
     : '';
@@ -366,7 +405,66 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
       font-size: 9.8px;
       color: #6E6C66;
     }
+    .design-card {
+      border: 1.5px solid #D9C3AA;
+      border-radius: 12px;
+      background: #FFFDF9;
+      margin-bottom: 16px;
+      overflow: hidden;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .design-card-head {
+      background: #F6EFE7;
+      border-bottom: 1px solid #E6D5C3;
+      padding: 7px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: #7B5836;
+    }
+    .design-card-body {
+      padding: 10px 12px;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .design-img-frame {
+      flex: 0 0 auto;
+      max-width: 100%;
+      margin: 0 auto;
+      background: #FFFFFF;
+      border: 1px solid #E5E3DD;
+      border-radius: 8px;
+      padding: 6px;
+      text-align: center;
+    }
+    .design-img-frame img {
+      display: block;
+      max-width: 100%;
+      max-height: 250px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      margin: 0 auto;
+    }
+    .design-notes {
+      flex: 1;
+      font-size: 11px;
+      color: #4B4A46;
+      line-height: 1.7;
+      border-right: 2px solid #E6D5C3;
+      padding-right: 12px;
+    }
+    .design-notes strong {
+      display: block;
+      color: #1A1A1E;
+      margin-bottom: 4px;
+    }
     @media print {
+      @page { size: A4; margin: 12mm; }
       body { background: #FFFFFF; }
       .toolbar { display: none !important; }
       .page {
@@ -375,6 +473,9 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
         border-radius: 0;
         box-shadow: none;
         padding: 0;
+      }
+      .design-img-frame img {
+        max-height: 230px;
       }
     }
   </style>
@@ -428,6 +529,8 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
       </div>
     </div>
 
+    ${designSection}
+
     <div class="section">
       <div class="section-title">١. بيان القطع المقصوصة المطلوب تقفيلها (حسب اللون والمقاس)</div>
       <table>
@@ -471,7 +574,7 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
     ${instructionsSection}
 
     <div class="declaration">
-      أقرّ أنا الموقّع أدناه باستلام كافة القطع المقصوصة والأقمشة والكلف والإكسسوارات المذكورة في هذا الإذن كاملةً وبحالة سليمة لتنفيذ أعمال التقفيل والتشطيب وفقاً للعينة المعتمدة من DressCode.
+      أقرّ أنا الموقّع أدناه باستلام كافة القطع المقصوصة والأقمشة والكلف والإكسسوارات المذكورة في هذا الإذن كاملةً وبحالة سليمة لتنفيذ أعمال التقفيل والتشطيب وفقاً للعينة والتصميم المعتمد من DressCode.
     </div>
 
     <div class="sign-grid">
@@ -498,6 +601,51 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
 </html>`;
 }
 
+function waitForImagesAndPrint(targetWin: Window, onAfterPrint?: () => void): void {
+  const trigger = () => {
+    try {
+      targetWin.focus();
+      targetWin.print();
+    } catch {
+      // User can tap the Print button in toolbar
+    }
+    if (onAfterPrint) {
+      setTimeout(onAfterPrint, 2000);
+    }
+  };
+
+  try {
+    const imgs = Array.from(targetWin.document.images || []);
+    const pending = imgs.filter((img) => !img.complete);
+    if (pending.length === 0) {
+      setTimeout(trigger, 350);
+      return;
+    }
+
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      setTimeout(trigger, 200);
+    };
+
+    let remaining = pending.length;
+    const onOne = () => {
+      remaining -= 1;
+      if (remaining <= 0) done();
+    };
+
+    pending.forEach((img) => {
+      img.addEventListener('load', onOne, { once: true });
+      img.addEventListener('error', onOne, { once: true });
+    });
+
+    setTimeout(done, 2500);
+  } catch {
+    setTimeout(trigger, 500);
+  }
+}
+
 export function openAndPrintDispatchSlip(data: DispatchSlipData): void {
   const html = buildDispatchSlipHtml(data);
 
@@ -507,14 +655,7 @@ export function openAndPrintDispatchSlip(data: DispatchSlipData): void {
     win.document.open();
     win.document.write(html);
     win.document.close();
-    win.focus();
-    setTimeout(() => {
-      try {
-        win.print();
-      } catch {
-        // User can tap the Print button in toolbar
-      }
-    }, 500);
+    waitForImagesAndPrint(win);
     return;
   }
 
@@ -528,14 +669,14 @@ export function openAndPrintDispatchSlip(data: DispatchSlipData): void {
   iframe.style.border = '0';
   document.body.appendChild(iframe);
   const doc = iframe.contentWindow?.document;
-  if (doc) {
+  if (doc && iframe.contentWindow) {
     doc.open();
     doc.write(html);
     doc.close();
-    setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      setTimeout(() => document.body.removeChild(iframe), 2000);
-    }, 500);
+    waitForImagesAndPrint(iframe.contentWindow, () => {
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
+      }
+    });
   }
 }

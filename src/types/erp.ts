@@ -218,6 +218,9 @@ export interface ProductModel {
   trims: ModelTrimItem[];
   laborSteps: ModelLaborItem[];
   variants: ModelVariant[];
+  designImageUrl?: string | null;
+  designPrompt?: string | null;
+  designUpdatedAt?: string | null;
   notes?: string;
   updatedAt: string;
 }

@@ -330,6 +330,9 @@ export async function fetchFullERPState(): Promise<{
     quickSewingCost: Number(m.quick_sewing_cost) || 0,
     quickAccessoriesCost: Number(m.quick_accessories_cost) || 0,
     initialStock: Number(m.initial_stock) || 0,
+    designImageUrl: m.design_image_url || null,
+    designPrompt: m.design_prompt || null,
+    designUpdatedAt: m.design_updated_at || null,
     notes: m.notes || '',
     updatedAt: toCairoISODate(m.updated_at),
     fabrics: (mFabRes.data || [])
@@ -769,9 +772,39 @@ export const erpDb = {
     if (error) throw error;
   },
 
+  async uploadModelDesignImage(
+    modelId: string,
+    blob: Blob,
+    mimeType = 'image/webp'
+  ): Promise<string | null> {
+    if (!supabase) return null;
+    const ext = mimeType.includes('webp')
+      ? 'webp'
+      : mimeType.includes('jpeg') || mimeType.includes('jpg')
+      ? 'jpg'
+      : 'png';
+    const path = `models/${modelId}-${Date.now()}.${ext}`;
+
+    const { error: uploadErr } = await supabase.storage
+      .from('model-designs')
+      .upload(path, blob, {
+        contentType: mimeType,
+        upsert: true,
+        cacheControl: '31536000',
+      });
+
+    if (uploadErr) {
+      // Gracefully fall back to compact data URL if Storage bucket (Migration 027) isn't set up yet
+      return null;
+    }
+
+    const { data } = supabase.storage.from('model-designs').getPublicUrl(path);
+    return data?.publicUrl || null;
+  },
+
   async upsertModel(m: ProductModel) {
     const client = db();
-    const { error: mErr } = await client.from('models').upsert({
+    const baseRow = {
       id: m.id,
       sku: m.sku,
       name: m.name,
@@ -789,8 +822,29 @@ export const erpDb = {
       quick_accessories_cost: m.quickAccessoriesCost ?? 0,
       initial_stock: m.initialStock ?? 0,
       notes: m.notes || null,
+    };
+
+    const { error: mErr } = await client.from('models').upsert({
+      ...baseRow,
+      design_image_url: m.designImageUrl ?? null,
+      design_prompt: m.designPrompt ?? null,
+      design_updated_at: m.designUpdatedAt ?? (m.designImageUrl ? new Date().toISOString() : null),
     });
-    if (mErr) throw mErr;
+
+    if (mErr) {
+      const missingDesignCol =
+        mErr.code === '42703' ||
+        mErr.code === 'PGRST204' ||
+        mErr.message?.includes('design_image_url') ||
+        mErr.message?.includes('design_prompt');
+
+      if (missingDesignCol) {
+        const { error: retryErr } = await client.from('models').upsert(baseRow);
+        if (retryErr) throw retryErr;
+      } else {
+        throw mErr;
+      }
+    }
 
     await Promise.all([
       client.from('model_fabrics').delete().eq('model_id', m.id),

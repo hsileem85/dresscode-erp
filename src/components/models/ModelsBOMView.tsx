@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calculator,
   Copy,
+  Download,
   Factory,
   Hammer,
+  ImagePlus,
   Layers,
+  Maximize2,
   PackageOpen,
   Plus,
   Save,
@@ -13,14 +16,18 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useERP } from '../../context/ERPContext';
 import { getLookupLabels } from '../../data/defaultLookups';
-import { newUuid } from '../../lib/supabase';
+import { erpDb, newUuid } from '../../lib/supabase';
+import { compressDesignImage } from '../../utils/aiDesignStudio';
 import { getCairoTodayISO } from '../../utils/cairoTime';
 import { useConfirm } from '../common/ConfirmDialog';
 import { ModelSmartSelect } from '../common/ModelSmartSelect';
+import { ModelDesignStudioModal } from './ModelDesignStudioModal';
 import type {
   ModelFabricItem,
   ModelLaborItem,
@@ -73,6 +80,7 @@ export const ModelsBOMView: React.FC = () => {
   const {
     state,
     userRole,
+    cloudConnected,
     selectedModelId,
     setSelectedModelId,
     saveModel,
@@ -91,6 +99,11 @@ export const ModelsBOMView: React.FC = () => {
   const [draft, setDraft] = useState<ProductModel | null>(activeModel);
   const [savedToast, setSavedToast] = useState(false);
   const [modelListQuery, setModelListQuery] = useState('');
+  const [designStudioOpen, setDesignStudioOpen] = useState(false);
+  const [designUploading, setDesignUploading] = useState(false);
+  const [designLightboxOpen, setDesignLightboxOpen] = useState(false);
+  const [designError, setDesignError] = useState<string | null>(null);
+  const designUploadInputRef = useRef<HTMLInputElement | null>(null);
 
   const filteredModels = useMemo(() => {
     if (!modelListQuery.trim()) return state.models;
@@ -109,6 +122,7 @@ export const ModelsBOMView: React.FC = () => {
 
   useEffect(() => {
     setDraft(activeModel);
+    setDesignError(null);
   }, [activeModel?.id]);
 
   const handleCreateNew = () => {
@@ -123,6 +137,99 @@ export const ModelsBOMView: React.FC = () => {
     setSavedToast(true);
     setTimeout(() => setSavedToast(false), 1800);
   };
+
+  const handleSaveDesignFromStudio = (payload: { imageUrl: string; designPrompt: string }) => {
+    if (!draft) return;
+    const updated: ProductModel = {
+      ...draft,
+      designImageUrl: payload.imageUrl,
+      designPrompt: payload.designPrompt || draft.designPrompt || null,
+      designUpdatedAt: new Date().toISOString(),
+    };
+    setDraft(updated);
+    saveModel(updated);
+    setDesignError(null);
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 2000);
+  };
+
+  const handleDirectUploadDesign = async (file: File) => {
+    if (!draft) return;
+    setDesignUploading(true);
+    setDesignError(null);
+    try {
+      const compressed = await compressDesignImage(file, 1024, 0.84);
+      let finalUrl = compressed.dataUrl;
+      if (cloudConnected) {
+        const uploadedUrl = await erpDb.uploadModelDesignImage(
+          draft.id,
+          compressed.blob,
+          compressed.mimeType
+        );
+        if (uploadedUrl) {
+          finalUrl = uploadedUrl;
+        }
+      }
+      const updated: ProductModel = {
+        ...draft,
+        designImageUrl: finalUrl,
+        designUpdatedAt: new Date().toISOString(),
+      };
+      setDraft(updated);
+      saveModel(updated);
+      setSavedToast(true);
+      setTimeout(() => setSavedToast(false), 2000);
+    } catch (err) {
+      setDesignError(err instanceof Error ? err.message : 'تعذر رفع صورة التصميم.');
+    } finally {
+      setDesignUploading(false);
+    }
+  };
+
+  const handleRemoveDesign = async () => {
+    if (!draft || !draft.designImageUrl) return;
+    const ok = await confirmAction({
+      title: 'حذف صورة التصميم من الموديل',
+      message: `هل تريد إزالة صورة التصميم المحفوظة للموديل «${draft.name}»؟`,
+      detail: 'لن تظهر الصورة في إذن التسليم المطبوع حتى تضيف تصميماً جديداً.',
+      confirmLabel: 'نعم، إزالة الصورة',
+      tone: 'warning',
+    });
+    if (!ok) return;
+    const updated: ProductModel = {
+      ...draft,
+      designImageUrl: null,
+      designUpdatedAt: null,
+    };
+    setDraft(updated);
+    saveModel(updated);
+  };
+
+  const designContext = useMemo(() => {
+    if (!draft) {
+      return {
+        modelName: '',
+        sku: '',
+        category: '',
+        season: '',
+        fabrics: [] as string[],
+        trims: [] as string[],
+      };
+    }
+    return {
+      modelName: draft.name,
+      sku: draft.sku,
+      category: draft.category,
+      season: draft.season,
+      fabrics: draft.fabrics
+        .map((f) => state.fabrics.find((x) => x.id === f.fabricId)?.name)
+        .filter((n): n is string => Boolean(n)),
+      trims: draft.trims
+        .map((t) => state.trims.find((x) => x.id === t.trimId)?.name)
+        .filter((n): n is string => Boolean(n)),
+      notes: draft.notes,
+    };
+  }, [draft, state.fabrics, state.trims]);
 
   // Fabric lines
   const addFabricLine = () => {
@@ -365,14 +472,23 @@ export const ModelsBOMView: React.FC = () => {
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-bold text-sm text-[#1A1A1E] truncate">
-                      {m.name}
-                    </div>
-                    <div className="text-[11px] text-[#6E6C66] flex items-center gap-1.5 mt-0.5">
-                      <span className="font-mono">{m.sku}</span>
-                      <span>•</span>
-                      <span>{m.category}</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {m.designImageUrl && (
+                      <img
+                        src={m.designImageUrl}
+                        alt={m.name}
+                        className="w-9 h-9 rounded-lg object-contain bg-white border border-[#E5E3DD] shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm text-[#1A1A1E] truncate">
+                        {m.name}
+                      </div>
+                      <div className="text-[11px] text-[#6E6C66] flex items-center gap-1.5 mt-0.5">
+                        <span className="font-mono">{m.sku}</span>
+                        <span>•</span>
+                        <span>{m.category}</span>
+                      </div>
                     </div>
                   </div>
                   <span
@@ -442,6 +558,15 @@ export const ModelsBOMView: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDesignStudioOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3.5 py-2 rounded-xl bg-gradient-to-l from-[#A67C52] to-[#8E6742] hover:from-[#8E6742] hover:to-[#7B5836] text-white shadow-xs transition-all cursor-pointer"
+                    title="تصميم الموديل أو الباترون بالمحادثة مع Gemini AI وحفظ الصورة للطباعة في إذن التسليم"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{draft.designImageUrl ? 'تعديل التصميم (AI)' : 'تصميم بالذكاء الاصطناعي'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => openModelInCalculator(draft.id)}
@@ -652,6 +777,153 @@ export const ModelsBOMView: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+            </div>
+
+            {/* 0. Model Design & Pattern Studio (Gemini AI + Print on Dispatch Slip) */}
+            <div className="bg-white rounded-2xl border border-[#E5E3DD] p-4 sm:p-5 space-y-3.5">
+              <input
+                ref={designUploadInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleDirectUploadDesign(file);
+                  e.target.value = '';
+                }}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#F6EFE7] to-[#EDE0D1] border border-[#E6D5C3] text-[#8E6742] flex items-center justify-center shrink-0">
+                    <Wand2 className="w-3.5 h-3.5" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1A1A1E]">
+                      تصميم الموديل والباترون المعتمد (Gemini AI)
+                    </h3>
+                    <p className="text-[11px] text-[#6E6C66]">
+                      صمّم الموديل بالمحادثة مع الذكاء الاصطناعي أو ارفع صورة التصميم لتُحفظ في
+                      الموديل وتُطبع تلقائياً مع إذن التسليم للورشة
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDesignStudioOpen(true)}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#DFB88C]" />
+                    <span>{draft.designImageUrl ? 'فتح استوديو Gemini للتعديل' : 'فتح استوديو التصميم AI'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={designUploading}
+                    onClick={() => designUploadInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#4B4A46] transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#A67C52]" />
+                    <span>{designUploading ? 'جاري الرفع...' : 'رفع صورة جاهزة'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {designError && (
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+                  {designError}
+                </div>
+              )}
+
+              {draft.designImageUrl ? (
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start bg-[#FAF9F7] border border-[#EAE8E2] rounded-2xl p-3.5">
+                  <div className="sm:col-span-5 md:col-span-4 space-y-2">
+                    <div className="relative group rounded-xl overflow-hidden border border-[#E5E3DD] bg-white aspect-[4/3]">
+                      <img
+                        src={draft.designImageUrl}
+                        alt={`تصميم ${draft.name}`}
+                        onClick={() => setDesignLightboxOpen(true)}
+                        className="w-full h-full object-contain bg-white cursor-zoom-in"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDesignLightboxOpen(true)}
+                        aria-label="تكبير التصميم"
+                        className="absolute top-2 left-2 p-1.5 rounded-lg bg-[#1A1A1E]/75 hover:bg-[#1A1A1E] text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600/90 text-white">
+                        يُطبع في إذن التسليم ✓
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={draft.designImageUrl}
+                        download={`${(draft.sku || 'DressCode').replace(/[^A-Za-z0-9_-]/g, '_')}_design.webp`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex-1 inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-[#E5E3DD] bg-white hover:bg-[#F6EFE7] text-[#4B4A46]"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>تحميل</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveDesign()}
+                        className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>إزالة</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-7 md:col-span-8 space-y-2">
+                    <label className="block text-xs font-bold text-[#1A1A1E]">
+                      تفاصيل التصميم وملاحظات الباترون للورشة (تُطبع بجانب الصورة في إذن التسليم)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={draft.designPrompt || ''}
+                      onChange={(e) => setDraft({ ...draft, designPrompt: e.target.value })}
+                      placeholder="مثال: قصة A-line واسعة، ياقة شال، أكمام بأسورة أزرار مخفية، جيوب جانبية مخفية..."
+                      className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-[#A67C52]"
+                    />
+                    <p className="text-[11px] text-[#7B5836]">
+                      اضغط «حفظ البطاقة» بعد تعديل الملاحظات، وعند إصدار «إذن تسليم» من شاشة أوامر
+                      التصنيع ستظهر هذه الصورة والملاحظات تلقائياً داخل الإذن المطبوع.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-[#D9C3AA] bg-[#FBF8F4]/70 px-4 py-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 text-right">
+                    <div className="w-11 h-11 rounded-2xl bg-white border border-[#E6D5C3] flex items-center justify-center shrink-0 text-[#A67C52]">
+                      <ImagePlus className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="text-xs sm:text-sm font-bold text-[#1A1A1E]">
+                        لا يوجد تصميم محفوظ لهذا الموديل بعد
+                      </div>
+                      <p className="text-[11px] text-[#6E6C66] mt-0.5 leading-relaxed">
+                        تحدث مع <strong>Gemini AI</strong> مباشرة داخل الموديل لتصميم القطعة أو رسم
+                        الباترون الفني، واحفظ الصورة بنقرة واحدة لتظهر في إذن التسليم للورشة.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDesignStudioOpen(true)}
+                    className="shrink-0 inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2.5 rounded-xl bg-[#A67C52] hover:bg-[#8E6742] text-white shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>ابدأ التصميم الآن مع Gemini</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -1190,6 +1462,42 @@ export const ModelsBOMView: React.FC = () => {
           </>
         )}
       </div>
+
+      {draft && (
+        <ModelDesignStudioModal
+          key={draft.id}
+          open={designStudioOpen}
+          onClose={() => setDesignStudioOpen(false)}
+          modelId={draft.id}
+          modelContext={designContext}
+          currentDesignImageUrl={draft.designImageUrl}
+          currentDesignPrompt={draft.designPrompt}
+          cloudConnected={cloudConnected}
+          onSaveDesignToModel={handleSaveDesignFromStudio}
+        />
+      )}
+
+      {designLightboxOpen && draft?.designImageUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+          onClick={() => setDesignLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setDesignLightboxOpen(false)}
+            aria-label="إغلاق المعاينة"
+            className="absolute top-4 left-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={draft.designImageUrl}
+            alt={`تصميم ${draft.name}`}
+            className="max-w-full max-h-[90dvh] rounded-2xl bg-white shadow-2xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 };
