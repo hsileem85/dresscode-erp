@@ -27,8 +27,12 @@ import {
   dataUrlToParts,
   GEMINI_IMAGE_MODELS,
   generateDesignTurn,
+  getStoredDriveUploadSecret,
+  getStoredDriveUploadUrl,
   getStoredGeminiKey,
   getStoredGeminiModel,
+  setStoredDriveUploadSecret,
+  setStoredDriveUploadUrl,
   setStoredGeminiKey,
   setStoredGeminiModel,
   type DesignChatTurn,
@@ -96,13 +100,16 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
   const [generating, setGenerating] = useState(false);
   const [savingImageId, setSavingImageId] = useState<string | null>(null);
   const [savedImageId, setSavedImageId] = useState<string | null>(null);
+  const [savedProviderLabel, setSavedProviderLabel] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  // Connection Settings (Edge Function vs Direct Gemini API Key)
+  // Connection Settings (Edge Function vs Direct Gemini API Key + Optional Google Drive Web App)
   const [showSettings, setShowSettings] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState(() => getStoredGeminiKey());
   const [selectedModel, setSelectedModel] = useState(() => getStoredGeminiModel());
+  const [driveUrlDraft, setDriveUrlDraft] = useState(() => getStoredDriveUploadUrl());
+  const [driveSecretDraft, setDriveSecretDraft] = useState(() => getStoredDriveUploadSecret());
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -146,10 +153,10 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
     e.preventDefault();
     setStoredGeminiKey(apiKeyDraft);
     setStoredGeminiModel(selectedModel);
+    setStoredDriveUploadUrl(driveUrlDraft);
+    setStoredDriveUploadSecret(driveSecretDraft);
     setSettingsSavedMsg(
-      apiKeyDraft.trim()
-        ? 'تم حفظ مفتاح Gemini المباشر وإعدادات الموديل على جهازك ✓'
-        : 'تم التبديل للوضع السحابي المشترك (Supabase Edge Function) ✓'
+      'تم حفظ إعدادات Gemini و Google Drive بنجاح ✓'
     );
     setErrorMsg(null);
     setTimeout(() => setSettingsSavedMsg(null), 3000);
@@ -284,15 +291,23 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
     try {
       const compressed = await compressDesignImage(turn.imageDataUrl, 1024, 0.84);
       let finalUrl = compressed.dataUrl;
+      let providerLabel = 'محفوظ داخل الموديل';
 
-      if (cloudConnected) {
-        const uploadedUrl = await erpDb.uploadModelDesignImage(
+      if (cloudConnected || getStoredDriveUploadUrl()) {
+        const uploaded = await erpDb.uploadModelDesignImage({
           modelId,
-          compressed.blob,
-          compressed.mimeType
-        );
-        if (uploadedUrl) {
-          finalUrl = uploadedUrl;
+          sku: modelContext.sku,
+          modelName: modelContext.modelName,
+          blob: compressed.blob,
+          base64: compressed.base64,
+          mimeType: compressed.mimeType,
+        });
+        if (uploaded.url) {
+          finalUrl = uploaded.url;
+          providerLabel =
+            uploaded.provider === 'google_drive'
+              ? 'تم الحفظ على Google Drive ✓'
+              : 'تم الحفظ على السحابة ✓';
         }
       }
 
@@ -311,6 +326,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
         designPrompt: designPromptSummary || currentDesignPrompt || '',
       });
       setSavedImageId(turn.id);
+      setSavedProviderLabel(providerLabel);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر حفظ صورة التصميم في الموديل.');
     } finally {
@@ -372,6 +388,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                   setMessages([]);
                   setErrorMsg(null);
                   setSavedImageId(null);
+                  setSavedProviderLabel(null);
                 }}
                 title="بدء محادثة تصميم جديدة"
                 className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-[#E5E3DD] cursor-pointer"
@@ -383,7 +400,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
             <button
               type="button"
               onClick={() => setShowSettings((v) => !v)}
-              title="إعدادات اتصال Gemini API"
+              title="إعدادات اتصال Gemini API و Google Drive"
               className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer ${
                 showSettings
                   ? 'bg-[#A67C52] border-[#BD956D] text-white'
@@ -392,7 +409,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
             >
               <Settings2 className="w-3.5 h-3.5" />
               <span className="hidden md:inline">
-                {hasLocalKey ? 'مفتاح مباشر' : 'إعدادات Gemini'}
+                {hasLocalKey ? 'مفتاح مباشر' : 'إعدادات Gemini و Drive'}
               </span>
             </button>
             <button
@@ -406,7 +423,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
           </div>
         </div>
 
-        {/* Collapsible Gemini API Connection Settings Drawer */}
+        {/* Collapsible Gemini API & Google Drive Storage Settings Drawer */}
         {showSettings && (
           <form
             onSubmit={handleSaveSettings}
@@ -415,7 +432,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#1A1A1E]">
                 <KeyRound className="w-4 h-4 text-[#A67C52]" />
-                <span>إعدادات اتصال Google Gemini AI</span>
+                <span>إعدادات Gemini AI وتخزين الصور على Google Drive (5 TB)</span>
               </div>
               <a
                 href="https://aistudio.google.com/apikey"
@@ -423,7 +440,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8E6742] hover:underline"
               >
-                <span>احصل على مفتاح من Google AI Studio</span>
+                <span>Google AI Studio</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>
@@ -431,18 +448,18 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
               <div className="sm:col-span-6">
                 <label className="block text-[11px] font-semibold text-[#4B4A46] mb-1">
-                  مفتاح Gemini API مباشر (اختياري — اتركه فارغاً لاستخدام خادم Supabase المشترك)
+                  مفتاح Gemini API مباشر (اتركه فارغاً لاستخدام Supabase Secrets المشترك)
                 </label>
                 <input
                   type="password"
                   dir="ltr"
                   value={apiKeyDraft}
                   onChange={(e) => setApiKeyDraft(e.target.value)}
-                  placeholder="AIzaSy... (يُحفظ محلياً على متصفحك فقط)"
+                  placeholder="AIzaSy... (اختياري)"
                   className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
                 />
               </div>
-              <div className="sm:col-span-4">
+              <div className="sm:col-span-6">
                 <label className="block text-[11px] font-semibold text-[#4B4A46] mb-1">
                   نموذج توليد الصور (Gemini Image Model)
                 </label>
@@ -457,6 +474,32 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="sm:col-span-6">
+                <label className="block text-[11px] font-semibold text-[#4B4A46] mb-1">
+                  رابط Google Drive Web App (اختياري — اتركه فارغاً لاستخدام Supabase Secret المشترك)
+                </label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={driveUrlDraft}
+                  onChange={(e) => setDriveUrlDraft(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <label className="block text-[11px] font-semibold text-[#4B4A46] mb-1">
+                  كلمة سر رفع Google Drive (UPLOAD_SECRET)
+                </label>
+                <input
+                  type="password"
+                  dir="ltr"
+                  value={driveSecretDraft}
+                  onChange={(e) => setDriveSecretDraft(e.target.value)}
+                  placeholder="اختياري مع الرابط المباشر"
+                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
+                />
               </div>
               <div className="sm:col-span-2 flex items-end">
                 <button
@@ -513,6 +556,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                     <div className="relative rounded-xl overflow-hidden border border-[#E5E3DD] bg-[#FAF9F7] aspect-[4/3] sm:aspect-square">
                       <img
                         src={currentDesignImageUrl}
+                        referrerPolicy="no-referrer"
                         alt={modelContext.modelName}
                         className="w-full h-full object-contain bg-white"
                       />
@@ -665,9 +709,9 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                             )}
                             <span>
                               {isSavingThis
-                                ? 'جاري حفظ التصميم...'
+                                ? 'جاري رفع وحفظ التصميم...'
                                 : isSavedThis
-                                ? 'تم اعتماد وحفظ التصميم في الموديل ✓'
+                                ? savedProviderLabel || 'تم اعتماد وحفظ التصميم في الموديل ✓'
                                 : 'اعتماد وحفظ التصميم في الموديل'}
                             </span>
                           </button>

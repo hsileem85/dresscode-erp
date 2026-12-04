@@ -2008,6 +2008,7 @@ export const ProductionView: React.FC = () => {
                   <div className="rounded-xl border border-[#E6D5C3] bg-[#FBF8F4] p-3 flex items-center gap-3">
                     <img
                       src={dispatchModel.designImageUrl}
+                      referrerPolicy="no-referrer"
                       alt={dispatchModel.name}
                       className="w-16 h-16 rounded-lg object-contain bg-white border border-[#E5E3DD] shrink-0"
                     />

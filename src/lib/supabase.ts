@@ -772,34 +772,92 @@ export const erpDb = {
     if (error) throw error;
   },
 
-  async uploadModelDesignImage(
-    modelId: string,
-    blob: Blob,
-    mimeType = 'image/webp'
-  ): Promise<string | null> {
-    if (!supabase) return null;
+  async uploadModelDesignImage(params: {
+    modelId: string;
+    sku?: string;
+    modelName?: string;
+    blob: Blob;
+    base64: string;
+    mimeType?: string;
+  }): Promise<{ url: string | null; provider: 'google_drive' | 'supabase_storage' | 'inline' }> {
+    const mimeType = params.mimeType || 'image/webp';
     const ext = mimeType.includes('webp')
       ? 'webp'
       : mimeType.includes('jpeg') || mimeType.includes('jpg')
       ? 'jpg'
       : 'png';
-    const path = `models/${modelId}-${Date.now()}.${ext}`;
+    const cleanSku = (params.sku || 'DC').replace(/[\\/:*?"<>|\s]+/g, '_');
+    const cleanName = (params.modelName || 'Model').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+    const fileName = `${cleanSku}_${cleanName}_${Date.now()}.${ext}`;
 
-    const { error: uploadErr } = await supabase.storage
-      .from('model-designs')
-      .upload(path, blob, {
-        contentType: mimeType,
-        upsert: true,
-        cacheControl: '31536000',
-      });
-
-    if (uploadErr) {
-      // Gracefully fall back to compact data URL if Storage bucket (Migration 027) isn't set up yet
-      return null;
+    // 1) Priority A: Direct browser-configured Google Drive Apps Script Web App (instant 5 TB Drive)
+    try {
+      const localDriveUrl = (localStorage.getItem('dresscode_gdrive_upload_url_v1') || '').trim();
+      const localDriveSecret = (
+        localStorage.getItem('dresscode_gdrive_upload_secret_v1') || ''
+      ).trim();
+      if (localDriveUrl && localDriveSecret) {
+        const res = await fetch(localDriveUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            secret: localDriveSecret,
+            fileName,
+            mimeType,
+            base64: params.base64,
+          }),
+          redirect: 'follow',
+        });
+        const text = await res.text();
+        const parsed = JSON.parse(text) as { ok?: boolean; imageUrl?: string };
+        if (parsed.ok && typeof parsed.imageUrl === 'string' && parsed.imageUrl.trim()) {
+          return { url: parsed.imageUrl.trim(), provider: 'google_drive' };
+        }
+      }
+    } catch {
+      // Fall through to Edge Function
     }
 
-    const { data } = supabase.storage.from('model-designs').getPublicUrl(path);
-    return data?.publicUrl || null;
+    // 2) Priority B: Shared Supabase Edge Function -> Owner's 5 TB Google Drive
+    if (supabase) {
+      try {
+        const { data, error } = await supabase.functions.invoke('upload-design-to-drive', {
+          body: {
+            base64: params.base64,
+            mimeType,
+            fileName,
+          },
+        });
+        const parsed = (data || {}) as { ok?: boolean; imageUrl?: string };
+        if (!error && parsed.ok && typeof parsed.imageUrl === 'string' && parsed.imageUrl.trim()) {
+          return { url: parsed.imageUrl.trim(), provider: 'google_drive' };
+        }
+      } catch {
+        // Fall through to Supabase Storage
+      }
+
+      // 3) Priority C: Fallback to Supabase Storage bucket `model-designs`
+      try {
+        const path = `models/${params.modelId}-${Date.now()}.${ext}`;
+        const { error: uploadErr } = await supabase.storage
+          .from('model-designs')
+          .upload(path, params.blob, {
+            contentType: mimeType,
+            upsert: true,
+            cacheControl: '31536000',
+          });
+        if (!uploadErr) {
+          const { data } = supabase.storage.from('model-designs').getPublicUrl(path);
+          if (data?.publicUrl) {
+            return { url: data.publicUrl, provider: 'supabase_storage' };
+          }
+        }
+      } catch {
+        // Fall through to compact inline data URL
+      }
+    }
+
+    return { url: null, provider: 'inline' };
   },
 
   async upsertModel(m: ProductModel) {

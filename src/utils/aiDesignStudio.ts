@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { getCairoStampCompact } from './cairoTime';
 
 export type DesignStyleMode = 'fashion' | 'pattern_flat' | 'tech_sheet';
 
@@ -34,6 +35,8 @@ export interface CompressedImageResult {
 
 const GEMINI_KEY_STORAGE = 'dresscode_gemini_api_key_v1';
 const GEMINI_MODEL_STORAGE = 'dresscode_gemini_image_model_v1';
+const DRIVE_URL_STORAGE = 'dresscode_gdrive_upload_url_v1';
+const DRIVE_SECRET_STORAGE = 'dresscode_gdrive_upload_secret_v1';
 
 export const GEMINI_IMAGE_MODELS = [
   { id: 'gemini-2.5-flash-image', label: 'Gemini 2.5 Flash Image (سريع ومستقر — موصى به)' },
@@ -76,6 +79,112 @@ export function setStoredGeminiModel(model: string): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export function getStoredDriveUploadUrl(): string {
+  try {
+    return (localStorage.getItem(DRIVE_URL_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredDriveUploadUrl(url: string): void {
+  try {
+    const clean = url.trim();
+    if (!clean) {
+      localStorage.removeItem(DRIVE_URL_STORAGE);
+    } else {
+      localStorage.setItem(DRIVE_URL_STORAGE, clean);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getStoredDriveUploadSecret(): string {
+  try {
+    return (localStorage.getItem(DRIVE_SECRET_STORAGE) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredDriveUploadSecret(secret: string): void {
+  try {
+    const clean = secret.trim();
+    if (!clean) {
+      localStorage.removeItem(DRIVE_SECRET_STORAGE);
+    } else {
+      localStorage.setItem(DRIVE_SECRET_STORAGE, clean);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function buildDesignFileName(sku: string, modelName: string, mimeType = 'image/webp'): string {
+  const ext = mimeType.includes('webp')
+    ? 'webp'
+    : mimeType.includes('jpeg') || mimeType.includes('jpg')
+    ? 'jpg'
+    : 'png';
+  const cleanSku = (sku || 'DC').replace(/[\\/:*?"<>|\s]+/g, '_');
+  const cleanName = (modelName || 'Model').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40);
+  return `${cleanSku}_${cleanName}_${getCairoStampCompact()}.${ext}`;
+}
+
+export function isGoogleDriveImageUrl(url?: string | null): boolean {
+  const clean = (url || '').trim();
+  return (
+    clean.includes('lh3.googleusercontent.com/d/') ||
+    clean.includes('drive.google.com/')
+  );
+}
+
+export function extractGoogleDriveFileUrl(imageUrl?: string | null): string | null {
+  const clean = (imageUrl || '').trim();
+  const lh3Match = clean.match(/lh3\.googleusercontent\.com\/d\/([A-Za-z0-9_-]+)/);
+  if (lh3Match?.[1]) {
+    return `https://drive.google.com/file/d/${lh3Match[1]}/view`;
+  }
+  const thumbMatch = clean.match(/drive\.google\.com\/thumbnail\?id=([A-Za-z0-9_-]+)/);
+  if (thumbMatch?.[1]) {
+    return `https://drive.google.com/file/d/${thumbMatch[1]}/view`;
+  }
+  return null;
+}
+
+export async function uploadDesignDirectToGoogleDrive(params: {
+  webhookUrl: string;
+  secret: string;
+  fileName: string;
+  mimeType: string;
+  base64: string;
+}): Promise<string | null> {
+  const res = await fetch(params.webhookUrl.trim(), {
+    method: 'POST',
+    // text/plain avoids CORS preflight so Google Apps Script Web Apps respond directly
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      secret: params.secret.trim(),
+      fileName: params.fileName,
+      mimeType: params.mimeType,
+      base64: params.base64,
+    }),
+    redirect: 'follow',
+  });
+
+  const text = await res.text();
+  try {
+    const parsed = JSON.parse(text) as { ok?: boolean; imageUrl?: string };
+    if (parsed.ok && typeof parsed.imageUrl === 'string' && parsed.imageUrl.trim()) {
+      return parsed.imageUrl.trim();
+    }
+  } catch {
+    // non-JSON response
+  }
+  return null;
 }
 
 export function dataUrlToParts(dataUrl: string): { mimeType: string; base64: string } | null {

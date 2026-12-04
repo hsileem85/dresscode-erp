@@ -3,6 +3,7 @@ import {
   Calculator,
   Copy,
   Download,
+  ExternalLink,
   Factory,
   Hammer,
   ImagePlus,
@@ -23,7 +24,11 @@ import {
 import { useERP } from '../../context/ERPContext';
 import { getLookupLabels } from '../../data/defaultLookups';
 import { erpDb, newUuid } from '../../lib/supabase';
-import { compressDesignImage } from '../../utils/aiDesignStudio';
+import {
+  compressDesignImage,
+  extractGoogleDriveFileUrl,
+  isGoogleDriveImageUrl,
+} from '../../utils/aiDesignStudio';
 import { getCairoTodayISO } from '../../utils/cairoTime';
 import { useConfirm } from '../common/ConfirmDialog';
 import { ModelSmartSelect } from '../common/ModelSmartSelect';
@@ -160,15 +165,16 @@ export const ModelsBOMView: React.FC = () => {
     try {
       const compressed = await compressDesignImage(file, 1024, 0.84);
       let finalUrl = compressed.dataUrl;
-      if (cloudConnected) {
-        const uploadedUrl = await erpDb.uploadModelDesignImage(
-          draft.id,
-          compressed.blob,
-          compressed.mimeType
-        );
-        if (uploadedUrl) {
-          finalUrl = uploadedUrl;
-        }
+      const uploaded = await erpDb.uploadModelDesignImage({
+        modelId: draft.id,
+        sku: draft.sku,
+        modelName: draft.name,
+        blob: compressed.blob,
+        base64: compressed.base64,
+        mimeType: compressed.mimeType,
+      });
+      if (uploaded.url) {
+        finalUrl = uploaded.url;
       }
       const updated: ProductModel = {
         ...draft,
@@ -476,6 +482,7 @@ export const ModelsBOMView: React.FC = () => {
                     {m.designImageUrl && (
                       <img
                         src={m.designImageUrl}
+                        referrerPolicy="no-referrer"
                         alt={m.name}
                         className="w-9 h-9 rounded-lg object-contain bg-white border border-[#E5E3DD] shrink-0"
                       />
@@ -844,6 +851,7 @@ export const ModelsBOMView: React.FC = () => {
                     <div className="relative group rounded-xl overflow-hidden border border-[#E5E3DD] bg-white aspect-[4/3]">
                       <img
                         src={draft.designImageUrl}
+                        referrerPolicy="no-referrer"
                         alt={`تصميم ${draft.name}`}
                         onClick={() => setDesignLightboxOpen(true)}
                         className="w-full h-full object-contain bg-white cursor-zoom-in"
@@ -857,11 +865,24 @@ export const ModelsBOMView: React.FC = () => {
                         <Maximize2 className="w-3.5 h-3.5" />
                       </button>
                       <span className="absolute bottom-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600/90 text-white">
-                        يُطبع في إذن التسليم ✓
+                        {isGoogleDriveImageUrl(draft.designImageUrl)
+                          ? 'Google Drive • يُطبع في الإذن ✓'
+                          : 'يُطبع في إذن التسليم ✓'}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {extractGoogleDriveFileUrl(draft.designImageUrl) && (
+                        <a
+                          href={extractGoogleDriveFileUrl(draft.designImageUrl)!}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-[#E5E3DD] bg-white hover:bg-[#F6EFE7] text-[#8E6742]"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Drive</span>
+                        </a>
+                      )}
                       <a
                         href={draft.designImageUrl}
                         download={`${(draft.sku || 'DressCode').replace(/[^A-Za-z0-9_-]/g, '_')}_design.webp`}
@@ -1492,6 +1513,7 @@ export const ModelsBOMView: React.FC = () => {
           </button>
           <img
             src={draft.designImageUrl}
+            referrerPolicy="no-referrer"
             alt={`تصميم ${draft.name}`}
             className="max-w-full max-h-[90dvh] rounded-2xl bg-white shadow-2xl object-contain"
             onClick={(e) => e.stopPropagation()}

@@ -126,7 +126,7 @@ export function buildDispatchSlipHtml(data: DispatchSlipData): string {
       </div>
       <div class="design-card-body">
         <div class="design-img-frame">
-          <img src="${escapeHtml(safeDesignImg)}" alt="تصميم الموديل ${escapeHtml(data.modelName)}" />
+          <img src="${escapeHtml(safeDesignImg)}" referrerpolicy="no-referrer" alt="تصميم الموديل ${escapeHtml(data.modelName)}" />
         </div>
         ${
           data.designNotes?.trim()
