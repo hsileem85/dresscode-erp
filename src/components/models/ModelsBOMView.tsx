@@ -839,52 +839,52 @@ export const ModelsBOMView: React.FC = () => {
                 }}
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#F6EFE7] to-[#EDE0D1] border border-[#E6D5C3] text-[#8E6742] flex items-center justify-center shrink-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start sm:items-center gap-2 min-w-0">
+                  <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-[#F6EFE7] to-[#EDE0D1] border border-[#E6D5C3] text-[#8E6742] flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
                     <Wand2 className="w-3.5 h-3.5" />
                   </span>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="text-sm font-bold text-[#1A1A1E]">
                       تصميم الموديل والباترون المعتمد (Gemini AI)
                     </h3>
-                    <p className="text-[11px] text-[#6E6C66]">
+                    <p className="text-[11px] text-[#6E6C66] leading-relaxed">
                       صمّم الموديل بالمحادثة مع الذكاء الاصطناعي أو ارفع صورة التصميم لتُحفظ في
                       الموديل وتُطبع تلقائياً مع إذن التسليم للورشة
                     </p>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-1.5 w-full sm:w-auto shrink-0">
                   <button
                     type="button"
                     onClick={() => setDesignStudioOpen(true)}
-                    className="inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white transition-colors cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 text-xs font-bold px-3.5 py-2.5 sm:py-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white transition-colors cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#DFB88C]" />
+                    <Sparkles className="w-3.5 h-3.5 text-[#DFB88C] shrink-0" />
                     <span>{draft.designImageUrl ? 'فتح استوديو Gemini للتعديل' : 'فتح استوديو التصميم AI'}</span>
                   </button>
                   <button
                     type="button"
                     disabled={designUploading}
                     onClick={() => designUploadInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#4B4A46] transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 text-xs font-semibold px-3.5 py-2.5 sm:py-1.5 rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#4B4A46] transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    <Upload className="w-3.5 h-3.5 text-[#A67C52]" />
+                    <Upload className="w-3.5 h-3.5 text-[#A67C52] shrink-0" />
                     <span>{designUploading ? 'جاري الرفع...' : 'رفع صورة جاهزة'}</span>
                   </button>
                 </div>
               </div>
 
               {designError && (
-                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+                <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 break-words">
                   {designError}
                 </div>
               )}
 
               {draft.designImageUrl ? (
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start bg-[#FAF9F7] border border-[#EAE8E2] rounded-2xl p-3.5">
-                  <div className="sm:col-span-5 md:col-span-4 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start bg-[#FAF9F7] border border-[#EAE8E2] rounded-2xl p-3 sm:p-3.5">
+                  <div className="sm:col-span-5 md:col-span-4 space-y-2 min-w-0">
                     <div className="relative group rounded-xl overflow-hidden border border-[#E5E3DD] bg-white aspect-[4/3]">
                       <img
                         src={draft.designImageUrl}
@@ -914,7 +914,7 @@ export const ModelsBOMView: React.FC = () => {
                           href={extractGoogleDriveFileUrl(draft.designImageUrl)!}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-[#E5E3DD] bg-white hover:bg-[#F6EFE7] text-[#8E6742]"
+                          className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-2 sm:py-1.5 rounded-lg border border-[#E5E3DD] bg-white hover:bg-[#F6EFE7] text-[#8E6742]"
                         >
                           <ExternalLink className="w-3 h-3" />
                           <span>Drive</span>
@@ -925,7 +925,7 @@ export const ModelsBOMView: React.FC = () => {
                         download={`${(draft.sku || 'DressCode').replace(/[^A-Za-z0-9_-]/g, '_')}_design.webp`}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex-1 inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-[#E5E3DD] bg-white hover:bg-[#F6EFE7] text-[#4B4A46]"
+                        className="flex-1 inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-2 sm:py-1.5 rounded-lg border border-[#E5E3DD] bg-white hover:bg-[#F6EFE7] text-[#4B4A46]"
                       >
                         <Download className="w-3 h-3" />
                         <span>تحميل</span>
@@ -933,7 +933,7 @@ export const ModelsBOMView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void handleRemoveDesign()}
-                        className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold px-2.5 py-2 sm:py-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                         <span>إزالة</span>
@@ -941,7 +941,7 @@ export const ModelsBOMView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="sm:col-span-7 md:col-span-8 space-y-2">
+                  <div className="sm:col-span-7 md:col-span-8 space-y-2 min-w-0">
                     <label className="block text-xs font-bold text-[#1A1A1E]">
                       تفاصيل التصميم وملاحظات الباترون للورشة (تُطبع بجانب الصورة في إذن التسليم)
                     </label>
@@ -950,7 +950,7 @@ export const ModelsBOMView: React.FC = () => {
                       value={draft.designPrompt || ''}
                       onChange={(e) => setDraft({ ...draft, designPrompt: e.target.value })}
                       placeholder="مثال: قصة A-line واسعة، ياقة شال، أكمام بأسورة أزرار مخفية، جيوب جانبية مخفية..."
-                      className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs leading-relaxed focus:outline-none focus:border-[#A67C52]"
+                      className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-base sm:text-xs leading-relaxed focus:outline-none focus:border-[#A67C52]"
                     />
                     <p className="text-[11px] text-[#7B5836]">
                       اضغط «حفظ البطاقة» بعد تعديل الملاحظات، وعند إصدار «إذن تسليم» من شاشة أوامر
@@ -1537,14 +1537,14 @@ export const ModelsBOMView: React.FC = () => {
 
       {designLightboxOpen && draft?.designImageUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[75] bg-black/90 flex items-center justify-center p-3 sm:p-4 overscroll-none touch-none"
           onClick={() => setDesignLightboxOpen(false)}
         >
           <button
             type="button"
             onClick={() => setDesignLightboxOpen(false)}
             aria-label="إغلاق المعاينة"
-            className="absolute top-4 left-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -1552,7 +1552,7 @@ export const ModelsBOMView: React.FC = () => {
             src={draft.designImageUrl}
             referrerPolicy="no-referrer"
             alt={`تصميم ${draft.name}`}
-            className="max-w-full max-h-[90dvh] rounded-2xl bg-white shadow-2xl object-contain"
+            className="max-w-full max-h-[85dvh] rounded-2xl bg-white shadow-2xl object-contain"
             onClick={(e) => e.stopPropagation()}
           />
         </div>

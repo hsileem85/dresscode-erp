@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Check,
@@ -111,9 +112,79 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
   const [driveUrlDraft, setDriveUrlDraft] = useState(() => getStoredDriveUploadUrl());
   const [driveSecretDraft, setDriveSecretDraft] = useState(() => getStoredDriveUploadSecret());
   const [settingsSavedMsg, setSettingsSavedMsg] = useState<string | null>(null);
+  const [mobileViewport, setMobileViewport] = useState<{
+    height: number;
+    offsetTop: number;
+  } | null>(null);
 
-  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Lock background page scroll strictly (prevents iOS/Android rubber-band background scrolling)
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const scrollY = window.scrollY;
+    const html = document.documentElement;
+    const body = document.body;
+
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      window.scrollTo(0, scrollY);
+    };
+  }, [open]);
+
+  // Fit studio cleanly above the on-screen mobile keyboard via VisualViewport API
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const vv = window.visualViewport;
+    const updateViewport = () => {
+      if (window.innerWidth >= 640 || !vv) {
+        setMobileViewport(null);
+        return;
+      }
+      setMobileViewport({
+        height: Math.round(vv.height),
+        offsetTop: Math.max(0, Math.round(vv.offsetTop)),
+      });
+    };
+    updateViewport();
+    vv?.addEventListener('resize', updateViewport);
+    vv?.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      vv?.removeEventListener('resize', updateViewport);
+      vv?.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -131,8 +202,11 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
   }, [open, lightboxUrl, onClose]);
 
   useEffect(() => {
-    if (open && chatEndRef.current) {
-      chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (open && chatScrollRef.current) {
+      chatScrollRef.current.scrollTo({
+        top: chatScrollRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
     }
   }, [open, messages.length, generating]);
 
@@ -352,40 +426,52 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
     a.click();
   };
 
-  return (
+  const modalMarkup = (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#121215]/70 backdrop-blur-[3px] p-0 sm:p-4"
+      className="fixed left-0 right-0 z-[70] flex items-stretch sm:items-center justify-center bg-[#121215]/75 sm:backdrop-blur-[3px] p-0 sm:p-4 overscroll-none"
+      style={
+        mobileViewport
+          ? {
+              top: `${mobileViewport.offsetTop}px`,
+              height: `${mobileViewport.height}px`,
+            }
+          : { top: 0, bottom: 0 }
+      }
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-4xl h-[95dvh] sm:h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#FAF9F7] border border-[#E5E3DD] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-4xl h-full sm:h-[90dvh] sm:max-h-[860px] rounded-none sm:rounded-3xl bg-[#FAF9F7] border-0 sm:border sm:border-[#E5E3DD] shadow-2xl flex flex-col overflow-hidden min-h-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Studio Header */}
-        <div className="bg-[#1A1A1E] text-white px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#DFB88C] to-[#8E6742] flex items-center justify-center shrink-0 shadow-md">
-              <Sparkles className="w-5 h-5 text-white" />
+        <div className="bg-[#1A1A1E] text-white px-3 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:py-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-[#DFB88C] to-[#8E6742] flex items-center justify-center shrink-0 shadow-md">
+              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm sm:text-base font-bold truncate">
-                  استوديو تصميم الموديل والباترون — Gemini AI
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <h3 className="text-xs sm:text-base font-bold truncate">
+                  استوديو التصميم — Gemini AI
                 </h3>
-                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-white/10 text-[#DFB88C]">
+                <span className="hidden xs:inline-block sm:inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-white/10 text-[#DFB88C] shrink-0">
                   {modelContext.sku || 'موديل جديد'}
                 </span>
               </div>
               <p className="text-[11px] text-[#B4B2AA] truncate mt-0.5">
-                {modelContext.modelName} • {modelContext.category} • صمّم بالمحادثة واستخرج الصورة
-                للطباعة في إذن التسليم
+                {modelContext.modelName}
+                {modelContext.category ? ` • ${modelContext.category}` : ''}
+                <span className="hidden sm:inline">
+                  {' '}
+                  • صمّم بالمحادثة واستخرج الصورة للطباعة في إذن التسليم
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {messages.length > 0 && (
               <button
                 type="button"
@@ -396,7 +482,8 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                   setSavedProviderLabel(null);
                 }}
                 title="بدء محادثة تصميم جديدة"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-[#E5E3DD] cursor-pointer"
+                aria-label="بدء محادثة تصميم جديدة"
+                className="inline-flex items-center justify-center gap-1 text-[11px] font-semibold min-h-[36px] min-w-[36px] px-2 sm:px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-[#E5E3DD] cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">جلسة جديدة</span>
@@ -406,7 +493,8 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
               type="button"
               onClick={() => setShowSettings((v) => !v)}
               title="إعدادات اتصال Gemini API و Google Drive"
-              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer ${
+              aria-label="إعدادات اتصال Gemini API و Google Drive"
+              className={`inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold min-h-[36px] min-w-[36px] px-2 sm:px-2.5 py-1.5 rounded-xl border transition-colors cursor-pointer ${
                 showSettings
                   ? 'bg-[#A67C52] border-[#BD956D] text-white'
                   : 'bg-white/10 border-white/15 text-[#DFB88C] hover:bg-white/15'
@@ -421,7 +509,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="إغلاق الاستوديو"
-              className="p-2 rounded-xl text-[#B4B2AA] hover:text-white hover:bg-white/10 cursor-pointer"
+              className="inline-flex items-center justify-center min-h-[36px] min-w-[36px] p-2 rounded-xl text-[#B4B2AA] hover:text-white hover:bg-white/10 cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -432,12 +520,12 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
         {showSettings && (
           <form
             onSubmit={handleSaveSettings}
-            className="bg-[#FBF8F4] border-b border-[#E6D5C3] px-4 sm:px-6 py-3.5 space-y-3 shrink-0"
+            className="bg-[#FBF8F4] border-b border-[#E6D5C3] px-3 sm:px-6 py-3 space-y-2.5 shrink-0 max-h-[55%] overflow-y-auto overscroll-y-contain touch-pan-y"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-[#1A1A1E]">
-                <KeyRound className="w-4 h-4 text-[#A67C52]" />
-                <span>إعدادات Gemini AI وتخزين الصور على Google Drive (5 TB)</span>
+                <KeyRound className="w-4 h-4 text-[#A67C52] shrink-0" />
+                <span>إعدادات Gemini AI وتخزين الصور على Google Drive</span>
               </div>
               <a
                 href="https://aistudio.google.com/apikey"
@@ -461,7 +549,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                   value={apiKeyDraft}
                   onChange={(e) => setApiKeyDraft(e.target.value)}
                   placeholder="AIzaSy... (اختياري)"
-                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
+                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-base sm:text-xs text-left focus:outline-none focus:border-[#A67C52]"
                 />
               </div>
               <div className="sm:col-span-6">
@@ -471,7 +559,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                 <select
                   value={selectedModel}
                   onChange={(e) => setSelectedModel(e.target.value)}
-                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs font-semibold focus:outline-none focus:border-[#A67C52]"
+                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-base sm:text-xs font-semibold focus:outline-none focus:border-[#A67C52]"
                 >
                   {GEMINI_IMAGE_MODELS.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -490,7 +578,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                   value={driveUrlDraft}
                   onChange={(e) => setDriveUrlDraft(e.target.value)}
                   placeholder="https://script.google.com/macros/s/.../exec"
-                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
+                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-base sm:text-xs text-left focus:outline-none focus:border-[#A67C52]"
                 />
               </div>
               <div className="sm:col-span-4">
@@ -503,13 +591,13 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                   value={driveSecretDraft}
                   onChange={(e) => setDriveSecretDraft(e.target.value)}
                   placeholder="اختياري مع الرابط المباشر"
-                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-xs text-left focus:outline-none focus:border-[#A67C52]"
+                  className="w-full rounded-xl border border-[#E5E3DD] bg-white px-3 py-2 text-base sm:text-xs text-left focus:outline-none focus:border-[#A67C52]"
                 />
               </div>
               <div className="sm:col-span-2 flex items-end">
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white text-xs font-bold py-2 px-3 cursor-pointer"
+                  className="w-full rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white text-xs font-bold py-2.5 sm:py-2 px-3 cursor-pointer"
                 >
                   حفظ الإعداد
                 </button>
@@ -518,16 +606,18 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
 
             {settingsSavedMsg && (
               <div className="text-xs font-semibold text-emerald-700 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>{settingsSavedMsg}</span>
               </div>
             )}
           </form>
         )}
 
-        {/* Style Mode Selector Bar */}
-        <div className="bg-white border-b border-[#E5E3DD] px-4 sm:px-6 py-2.5 flex flex-wrap items-center gap-2 shrink-0">
-          <span className="text-[11px] font-bold text-[#6E6C66] ml-1">أسلوب الإخراج:</span>
+        {/* Style Mode Selector Bar — single smooth horizontal row on mobile */}
+        <div className="bg-white border-b border-[#E5E3DD] px-3 sm:px-6 py-2 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0 touch-pan-x">
+          <span className="hidden sm:inline text-[11px] font-bold text-[#6E6C66] ml-1 shrink-0">
+            أسلوب الإخراج:
+          </span>
           {STYLE_MODES.map((m) => {
             const Icon = m.icon;
             const active = styleMode === m.id;
@@ -537,28 +627,31 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                 type="button"
                 onClick={() => setStyleMode(m.id)}
                 title={m.desc}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-[#1A1A1E] text-[#DFB88C] border-[#1A1A1E] shadow-sm'
                     : 'bg-[#FAF9F7] text-[#4B4A46] border-[#E5E3DD] hover:border-[#A67C52]'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{m.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Chat Conversation Area */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+        {/* Chat Conversation Area — strictly contained scroll */}
+        <div
+          ref={chatScrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y px-3 sm:px-6 py-3 sm:py-4 space-y-3 sm:space-y-4 [-webkit-overflow-scrolling:touch]"
+        >
           {/* Empty Welcome State */}
           {messages.length === 0 && (
-            <div className="space-y-4">
-              <div className="rounded-2xl bg-white border border-[#E5E3DD] p-4 sm:p-5 flex flex-col sm:flex-row items-start gap-4">
+            <div className="space-y-3 sm:space-y-4">
+              <div className="rounded-2xl bg-white border border-[#E5E3DD] p-3.5 sm:p-5 flex flex-col sm:flex-row items-start gap-3 sm:gap-4">
                 {currentDesignImageUrl ? (
                   <div className="w-full sm:w-44 shrink-0 space-y-2">
-                    <div className="relative rounded-xl overflow-hidden border border-[#E5E3DD] bg-[#FAF9F7] aspect-[4/3] sm:aspect-square">
+                    <div className="relative rounded-xl overflow-hidden border border-[#E5E3DD] bg-[#FAF9F7] aspect-[16/10] sm:aspect-square">
                       <img
                         src={currentDesignImageUrl}
                         referrerPolicy="no-referrer"
@@ -577,29 +670,29 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                           'التصميم المحفوظ حالياً'
                         )
                       }
-                      className="w-full inline-flex items-center justify-center gap-1.5 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-[#F6EFE7] hover:bg-[#EDE0D1] text-[#8E6742] cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 text-xs sm:text-[11px] font-bold px-2.5 py-2 sm:py-1.5 rounded-xl bg-[#F6EFE7] hover:bg-[#EDE0D1] text-[#8E6742] cursor-pointer"
                     >
                       <Wand2 className="w-3.5 h-3.5" />
                       <span>عدّل على التصميم الحالي</span>
                     </button>
                   </div>
                 ) : (
-                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#F6EFE7] to-[#EDE0D1] border border-[#E6D5C3] flex items-center justify-center shrink-0">
-                    <Wand2 className="w-6 h-6 text-[#A67C52]" />
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-[#F6EFE7] to-[#EDE0D1] border border-[#E6D5C3] flex items-center justify-center shrink-0">
+                    <Wand2 className="w-5 h-5 sm:w-6 sm:h-6 text-[#A67C52]" />
                   </div>
                 )}
 
-                <div className="space-y-2 min-w-0 flex-1">
-                  <h4 className="text-sm font-bold text-[#1A1A1E]">
+                <div className="space-y-1.5 sm:space-y-2 min-w-0 flex-1">
+                  <h4 className="text-xs sm:text-sm font-bold text-[#1A1A1E]">
                     ابدأ محادثة تصميم الموديل أو الباترون مع Gemini AI
                   </h4>
-                  <p className="text-xs text-[#6E6C66] leading-relaxed">
-                    اشرح فكرة الموديل أو القصّة بالعربي (ويمكنك إرفاق اسكتش ورقي أو صورة مرجعية).
-                    سيقوم Gemini بتوليد التصميم والتعديل عليه معك خطوة بخطوة، وبنقرة واحدة تحفظ
-                    الصورة النهائية داخل الموديل لتُطبع تلقائياً مع <strong>إذن التسليم للورشة</strong>.
+                  <p className="text-[11px] sm:text-xs text-[#6E6C66] leading-relaxed">
+                    اشرح فكرة الموديل أو القصّة بالعربي (أو أرفق اسكتش ورقي). سيقوم Gemini بتوليد
+                    التصميم والتعديل عليه معك، وبنقرة واحدة تحفظ الصورة داخل الموديل لتُطبع تلقائياً
+                    مع <strong>إذن التسليم للورشة</strong>.
                   </p>
                   {modelContext.fabrics.length > 0 && (
-                    <div className="text-[11px] text-[#7B5836] bg-[#FBF8F4] border border-[#E6D5C3] rounded-xl px-3 py-1.5">
+                    <div className="text-[11px] text-[#7B5836] bg-[#FBF8F4] border border-[#E6D5C3] rounded-xl px-3 py-1.5 break-words">
                       <strong>خامات البطاقة المرتبطة تلقائياً:</strong>{' '}
                       {modelContext.fabrics.join('، ')}
                       {modelContext.trims.length > 0
@@ -621,7 +714,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                       type="button"
                       disabled={generating}
                       onClick={() => void handleSend(qp)}
-                      className="text-right rounded-xl bg-white hover:bg-[#FBF8F4] border border-[#E5E3DD] hover:border-[#A67C52] px-3.5 py-2.5 text-xs text-[#1A1A1E] leading-relaxed transition-colors cursor-pointer disabled:opacity-50"
+                      className="text-right rounded-xl bg-white hover:bg-[#FBF8F4] active:bg-[#F6EFE7] border border-[#E5E3DD] hover:border-[#A67C52] px-3 py-2.5 text-xs text-[#1A1A1E] leading-relaxed transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <span className="text-[#A67C52] font-bold ml-1">✦</span>
                       {qp}
@@ -644,13 +737,13 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                 className={`flex ${isUser ? 'justify-start' : 'justify-end'}`}
               >
                 <div
-                  className={`max-w-[92%] sm:max-w-[82%] rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-xs ${
+                  className={`max-w-[94%] sm:max-w-[82%] rounded-2xl p-3 sm:p-4 space-y-2.5 sm:space-y-3 shadow-xs min-w-0 ${
                     isUser
                       ? 'bg-[#1A1A1E] text-white'
                       : 'bg-white border border-[#E5E3DD] text-[#1A1A1E]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3 text-[10px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
                     <span
                       className={`font-bold inline-flex items-center gap-1 ${
                         isUser ? 'text-[#DFB88C]' : 'text-[#8E6742]'
@@ -666,7 +759,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
 
                   {turn.text && (
                     <p
-                      className={`text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
+                      className={`text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
                         isUser ? 'text-white/95' : 'text-[#2C2C32]'
                       }`}
                     >
@@ -680,26 +773,26 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                         <img
                           src={turn.imageDataUrl}
                           alt="تصميم الموديل"
-                          className="w-full max-h-[420px] object-contain mx-auto bg-white cursor-zoom-in"
+                          className="w-full max-h-[50dvh] sm:max-h-[420px] object-contain mx-auto bg-white cursor-zoom-in"
                           onClick={() => setLightboxUrl(turn.imageDataUrl || null)}
                         />
                         <button
                           type="button"
                           onClick={() => setLightboxUrl(turn.imageDataUrl || null)}
                           aria-label="تكبير الصورة"
-                          className="absolute top-2 left-2 p-1.5 rounded-lg bg-[#1A1A1E]/75 hover:bg-[#1A1A1E] text-white opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                          className="absolute top-2 left-2 p-2 sm:p-1.5 rounded-lg bg-[#1A1A1E]/75 hover:bg-[#1A1A1E] text-white opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                         >
                           <Maximize2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
                       {!isUser && (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 pt-0.5">
                           <button
                             type="button"
                             disabled={isSavingThis}
                             onClick={() => void handleSaveTurnToModel(turn)}
-                            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                            className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
                               isSavedThis
                                 ? 'bg-emerald-600 text-white'
                                 : 'bg-[#A67C52] hover:bg-[#8E6742] text-white'
@@ -721,28 +814,30 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                             </span>
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleUseExistingAsReference(
-                                turn.imageDataUrl!,
-                                'تعديل على هذا التصميم'
-                              )
-                            }
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#1A1A1E] cursor-pointer"
-                          >
-                            <Wand2 className="w-3.5 h-3.5 text-[#A67C52]" />
-                            <span>عدّل على هذه الصورة</span>
-                          </button>
+                          <div className="flex items-center gap-2 sm:contents">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleUseExistingAsReference(
+                                  turn.imageDataUrl!,
+                                  'تعديل على هذا التصميم'
+                                )
+                              }
+                              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#1A1A1E] cursor-pointer"
+                            >
+                              <Wand2 className="w-3.5 h-3.5 text-[#A67C52]" />
+                              <span>عدّل على هذه الصورة</span>
+                            </button>
 
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadImage(turn.imageDataUrl!, 'ai_design')}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[#E5E3DD] bg-white hover:bg-[#FAF9F7] text-[#4B4A46] cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>تحميل</span>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadImage(turn.imageDataUrl!, 'ai_design')}
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[#E5E3DD] bg-white hover:bg-[#FAF9F7] text-[#4B4A46] cursor-pointer"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>تحميل</span>
+                            </button>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -754,7 +849,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
 
           {generating && (
             <div className="flex justify-end">
-              <div className="rounded-2xl bg-white border border-[#E6D5C3] px-4 py-3.5 flex items-center gap-3 text-xs font-semibold text-[#7B5836] shadow-xs">
+              <div className="rounded-2xl bg-white border border-[#E6D5C3] px-3.5 sm:px-4 py-3 flex items-center gap-3 text-xs font-semibold text-[#7B5836] shadow-xs max-w-[94%]">
                 <RefreshCw className="w-4 h-4 text-[#A67C52] animate-spin shrink-0" />
                 <div>
                   <div>جاري تصميم الموديل وتوليد الصورة عبر Gemini AI...</div>
@@ -767,42 +862,42 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
           )}
 
           {errorMsg && (
-            <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-semibold text-red-700 flex items-start gap-2 leading-relaxed">
+            <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2.5 text-xs font-semibold text-red-700 flex items-start gap-2 leading-relaxed break-words">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
-
-          <div ref={chatEndRef} />
         </div>
 
         {/* Bottom Prompt Composer */}
-        <div className="bg-white border-t border-[#E5E3DD] px-4 sm:px-6 py-3 space-y-2.5 shrink-0 safe-area-bottom">
+        <div className="bg-white border-t border-[#E5E3DD] px-3 sm:px-6 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:py-3 space-y-2 shrink-0">
           {attachedImage && (
-            <div className="inline-flex items-center gap-2.5 rounded-xl bg-[#FBF8F4] border border-[#E6D5C3] px-2.5 py-1.5">
-              <img
-                src={attachedImage.dataUrl}
-                alt="مرجع مرفق"
-                className="w-10 h-10 rounded-lg object-cover border border-[#E5E3DD] bg-white"
-              />
-              <div className="text-[11px]">
-                <div className="font-bold text-[#1A1A1E] truncate max-w-[180px]">
-                  {attachedImage.label}
+            <div className="flex items-center justify-between sm:inline-flex gap-2.5 rounded-xl bg-[#FBF8F4] border border-[#E6D5C3] px-2.5 py-1.5 max-w-full">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src={attachedImage.dataUrl}
+                  alt="مرجع مرفق"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg object-cover border border-[#E5E3DD] bg-white shrink-0"
+                />
+                <div className="text-[11px] min-w-0">
+                  <div className="font-bold text-[#1A1A1E] truncate">
+                    {attachedImage.label}
+                  </div>
+                  <div className="text-[#8E6742] truncate">مرجع للتصميم / التعديل</div>
                 </div>
-                <div className="text-[#8E6742]">سيستخدمها Gemini كمرجع للتصميم/التعديل</div>
               </div>
               <button
                 type="button"
                 onClick={() => setAttachedImage(null)}
                 aria-label="إزالة الصورة المرفقة"
-                className="p-1 text-[#9C9990] hover:text-red-600 cursor-pointer"
+                className="p-1.5 text-[#9C9990] hover:text-red-600 cursor-pointer shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
           )}
 
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-1.5 sm:gap-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -820,7 +915,8 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
               disabled={generating}
               onClick={() => fileInputRef.current?.click()}
               title="إرفاق اسكتش أو صورة مرجعية من جهازك"
-              className="p-2.5 rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#4B4A46] hover:text-[#8E6742] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+              aria-label="إرفاق اسكتش أو صورة مرجعية"
+              className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] hover:bg-[#F3EFE8] text-[#4B4A46] hover:text-[#8E6742] transition-colors cursor-pointer shrink-0 disabled:opacity-50"
             >
               <Paperclip className="w-4 h-4" />
             </button>
@@ -836,15 +932,16 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                   void handleSend();
                 }
               }}
-              placeholder="اكتب وصف الموديل أو التعديل المطلوب (مثال: عباية كريب أسود بقصة A-line وكم واسع مع تطريز خفيف على الأسورة)... يمكنك أيضاً لصق صورة بـ Ctrl+V"
-              className="flex-1 resize-none rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] px-3.5 py-2 text-xs sm:text-sm focus:outline-none focus:border-[#A67C52] focus:bg-white"
+              placeholder="اكتب وصف الموديل أو التعديل المطلوب (أو أرفق اسكتش)..."
+              className="flex-1 min-w-0 min-h-[42px] max-h-[112px] resize-none rounded-xl border border-[#E5E3DD] bg-[#FAF9F7] px-3 py-2 text-base sm:text-sm leading-snug focus:outline-none focus:border-[#A67C52] focus:bg-white"
             />
 
             <button
               type="button"
               disabled={generating || (!promptInput.trim() && !attachedImage)}
               onClick={() => void handleSend()}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white text-xs sm:text-sm font-bold px-4 py-2.5 transition-colors cursor-pointer shrink-0 disabled:opacity-45"
+              aria-label="توليد التصميم"
+              className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1A1A1E] hover:bg-[#2E2E35] text-white text-xs sm:text-sm font-bold px-3 sm:px-4 py-2.5 transition-colors cursor-pointer shrink-0 disabled:opacity-45"
             >
               {generating ? (
                 <RefreshCw className="w-4 h-4 animate-spin text-[#BD956D]" />
@@ -855,7 +952,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#8E8C84]">
+          <div className="hidden sm:flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#8E8C84]">
             <span>
               نصيحة: بعد حفظ الصورة في الموديل ستظهر تلقائياً للطباعة داخل «إذن التسليم للورشة».
             </span>
@@ -874,7 +971,7 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
       {/* Fullscreen Image Lightbox */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/90 flex items-center justify-center p-3 sm:p-4 overscroll-none touch-none"
           onClick={(e) => {
             e.stopPropagation();
             setLightboxUrl(null);
@@ -887,18 +984,20 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
               setLightboxUrl(null);
             }}
             aria-label="إغلاق المعاينة"
-            className="absolute top-4 left-4 p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
           <img
             src={lightboxUrl}
             alt="معاينة التصميم بالحجم الكامل"
-            className="max-w-full max-h-[90dvh] rounded-2xl bg-white shadow-2xl object-contain"
+            className="max-w-full max-h-[85dvh] rounded-2xl bg-white shadow-2xl object-contain"
             onClick={(e) => e.stopPropagation()}
           />
         </div>
       )}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalMarkup, document.body) : modalMarkup;
 };
