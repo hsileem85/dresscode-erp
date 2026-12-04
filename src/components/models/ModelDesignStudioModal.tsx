@@ -390,12 +390,17 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
         }
       }
 
-      // Build concise design summary from the latest user prompt + AI notes
+      // Build concise clean design summary (strip raw markdown ** / * bullets for dispatch slip print)
+      const cleanForPrint = (raw: string) =>
+        raw
+          .replace(/\*\*(.*?)\*\*/g, '$1')
+          .replace(/^\s*\*\s+/gm, '• ')
+          .trim();
       const turnIdx = messages.findIndex((m) => m.id === turn.id);
       const prevUserText =
         turnIdx > 0 && messages[turnIdx - 1]?.role === 'user' ? messages[turnIdx - 1].text : '';
       const designPromptSummary = [prevUserText, turn.text]
-        .map((s) => s.trim())
+        .map(cleanForPrint)
         .filter(Boolean)
         .join('\n— ')
         .slice(0, 600);
@@ -758,13 +763,35 @@ export const ModelDesignStudioModal: React.FC<ModelDesignStudioModalProps> = ({
                   </div>
 
                   {turn.text && (
-                    <p
-                      className={`text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                    <div
+                      className={`text-xs sm:text-sm leading-relaxed space-y-1 break-words ${
                         isUser ? 'text-white/95' : 'text-[#2C2C32]'
                       }`}
                     >
-                      {turn.text}
-                    </p>
+                      {turn.text.split('\n').map((line, lineIdx) => {
+                        const trimmed = line.trim();
+                        if (!trimmed) return <div key={lineIdx} className="h-1" />;
+                        const isBullet = /^[*-]\s+/.test(trimmed);
+                        const body = isBullet ? trimmed.replace(/^[*-]\s+/, '') : line;
+                        const segments = body.split(/(\*\*[^*]+\*\*)/g);
+                        return (
+                          <p key={lineIdx} className={isBullet ? 'pr-3 relative' : undefined}>
+                            {isBullet && (
+                              <span className="absolute right-0 text-[#A67C52] font-bold">•</span>
+                            )}
+                            {segments.map((seg, segIdx) =>
+                              seg.startsWith('**') && seg.endsWith('**') ? (
+                                <strong key={segIdx} className="font-bold">
+                                  {seg.slice(2, -2)}
+                                </strong>
+                              ) : (
+                                <React.Fragment key={segIdx}>{seg}</React.Fragment>
+                              )
+                            )}
+                          </p>
+                        );
+                      })}
+                    </div>
                   )}
 
                   {turn.imageDataUrl && (
