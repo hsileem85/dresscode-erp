@@ -19,6 +19,7 @@ import {
   blockNonIntegerKey,
   formatMoney,
   formatNumber,
+  getEffectiveVariantPrice,
   toWholeQty,
 } from '../../utils/calculations';
 import { Modal } from '../common/Modal';
@@ -50,6 +51,7 @@ export const SalesView: React.FC = () => {
   const [discountAmount, setDiscountAmount] = useState(0);
   const [shippingFee, setShippingFee] = useState(0);
   const [paidAmount, setPaidAmount] = useState(0);
+  const [paidManuallyEdited, setPaidManuallyEdited] = useState(false);
   const [fulfillmentStatus, setFulfillmentStatus] = useState('مكتمل');
   const [confirmImmediately, setConfirmImmediately] = useState(true);
   const [items, setItems] = useState<{ variantId: string; quantity: number; unitPrice: number }[]>(
@@ -87,7 +89,18 @@ export const SalesView: React.FC = () => {
   const allVariants = useMemo(
     () =>
       state.models.flatMap((m) =>
-        m.variants.map((v) => ({ ...v, modelName: m.name }))
+        m.variants.map((v) => {
+          const pricing = getEffectiveVariantPrice(m, v);
+          return {
+            ...v,
+            modelName: m.name,
+            effectivePrice: pricing.sellingPrice,
+            compareAtPrice: pricing.compareAtPrice,
+            hasDiscount: pricing.hasDiscount,
+            discountAmount: pricing.discountAmount,
+            discountPct: pricing.discountPct,
+          };
+        })
       ),
     [state.models]
   );
@@ -205,6 +218,8 @@ export const SalesView: React.FC = () => {
     return Math.max(0, Math.round((sub - (Number(discountAmount) || 0) + (Number(shippingFee) || 0)) * 100) / 100);
   }, [items, discountAmount, shippingFee]);
 
+  const effectivePaidAmount = paidManuallyEdited ? paidAmount : draftTotal;
+
   const stockShortages = useMemo(() => {
     const reqByVar = new Map<string, number>();
     for (const it of items) {
@@ -239,10 +254,11 @@ export const SalesView: React.FC = () => {
     setFulfillmentStatus('مكتمل');
     setConfirmImmediately(Boolean(first && first.finishedGoodsQty > 0));
     const initialItems = first
-      ? [{ variantId: first.id, quantity: 1, unitPrice: first.retailPrice }]
+      ? [{ variantId: first.id, quantity: 1, unitPrice: first.effectivePrice }]
       : [];
     setItems(initialItems);
-    setPaidAmount(first ? first.retailPrice : 0);
+    setPaidAmount(first ? first.effectivePrice : 0);
+    setPaidManuallyEdited(false);
     setModalOpen(true);
   };
 
@@ -332,7 +348,7 @@ export const SalesView: React.FC = () => {
           : platform === 'مباشر'
           ? 'retail'
           : 'social_media';
-      const safePaid = Math.min(draftTotal, Math.max(0, Number(paidAmount) || 0));
+      const safePaid = Math.min(draftTotal, Math.max(0, Number(effectivePaidAmount) || 0));
 
       await createSalesOrder({
         orderNumber,
@@ -507,6 +523,11 @@ export const SalesView: React.FC = () => {
                     >
                       {formatMoney(so.totalAmount, state.currency)}
                     </div>
+                    {so.discountAmount > 0 && (
+                      <div className="text-[10px] text-emerald-700 font-semibold tabular-nums">
+                        خصم: −{formatMoney(so.discountAmount, state.currency)}
+                      </div>
+                    )}
                   </div>
                   <div>
                     <div className="text-[10px] text-[#6E6C66]">المدفوع</div>
@@ -682,7 +703,12 @@ export const SalesView: React.FC = () => {
                         isCancelled ? 'line-through text-[#6E6C66]' : ''
                       }`}
                     >
-                      {formatMoney(so.totalAmount, state.currency)}
+                      <div>{formatMoney(so.totalAmount, state.currency)}</div>
+                      {so.discountAmount > 0 && (
+                        <div className="text-[11px] text-emerald-700 font-semibold">
+                          خصم: −{formatMoney(so.discountAmount, state.currency)}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3.5 tabular-nums text-xs">
                       <div className="text-emerald-700 font-semibold">
@@ -990,18 +1016,11 @@ export const SalesView: React.FC = () => {
                   setFormError(null);
                   const v = allVariants.find((x) => x.finishedGoodsQty > 0) || allVariants[0];
                   if (v) {
-                    const next = [...items, { variantId: v.id, quantity: 1, unitPrice: v.retailPrice }];
+                    const next = [
+                      ...items,
+                      { variantId: v.id, quantity: 1, unitPrice: v.effectivePrice },
+                    ];
                     setItems(next);
-                    const nextTotal = Math.max(
-                      0,
-                      Math.round(
-                        (next.reduce((s, r) => s + r.quantity * r.unitPrice, 0) -
-                          discountAmount +
-                          shippingFee) *
-                          100
-                      ) / 100
-                    );
-                    setPaidAmount(nextTotal);
                   }
                 }}
                 className="text-xs bg-[#F6EFE7] text-[#8E6742] font-bold px-2.5 py-1 rounded-lg cursor-pointer disabled:opacity-40"
@@ -1033,97 +1052,121 @@ export const SalesView: React.FC = () => {
               </div>
             )}
 
-            {items.map((it, idx) => (
-              <div
-                key={idx}
-                className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-[#FAF9F7] p-2.5 rounded-xl border border-[#EAE8E2]"
-              >
-                <select
-                  value={it.variantId}
-                  onChange={(e) => {
-                    setFormError(null);
-                    const v = allVariants.find((x) => x.id === e.target.value);
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx
-                          ? {
-                              ...row,
-                              variantId: e.target.value,
-                              unitPrice: v?.retailPrice ?? row.unitPrice,
-                            }
-                          : row
-                      )
-                    );
-                  }}
-                  className="sm:col-span-6 rounded-lg border border-[#E5E3DD] bg-white px-2 py-1.5 text-xs"
+            {items.map((it, idx) => {
+              const selectedVar = allVariants.find((x) => x.id === it.variantId);
+              return (
+                <div
+                  key={idx}
+                  className="bg-[#FAF9F7] p-2.5 rounded-xl border border-[#EAE8E2] space-y-1.5"
                 >
-                  {allVariants.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.modelName} ({v.color} - {v.size}) [متاح: {v.finishedGoodsQty}]
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={it.quantity || ''}
-                  onKeyDown={blockNonIntegerKey}
-                  onChange={(e) => {
-                    setFormError(null);
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, quantity: toWholeQty(e.target.value, 0) } : row
-                      )
-                    );
-                  }}
-                  onBlur={() =>
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, quantity: toWholeQty(row.quantity, 1) } : row
-                      )
-                    )
-                  }
-                  placeholder="الكمية"
-                  aria-label="الكمية"
-                  className="sm:col-span-2 rounded-lg border border-[#E5E3DD] bg-white px-2 py-1.5 text-xs tabular-nums"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={it.unitPrice}
-                  onChange={(e) => {
-                    setFormError(null);
-                    setItems((prev) =>
-                      prev.map((row, i) =>
-                        i === idx ? { ...row, unitPrice: Number(e.target.value) || 0 } : row
-                      )
-                    );
-                  }}
-                  placeholder="السعر"
-                  aria-label="سعر القطعة"
-                  className="sm:col-span-3 rounded-lg border border-[#E5E3DD] bg-white px-2 py-1.5 text-xs tabular-nums"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFormError(null);
-                    setItems((prev) => prev.filter((_, i) => i !== idx));
-                  }}
-                  className="sm:col-span-1 text-[#9C9990] hover:text-red-600 flex justify-center cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    <select
+                      value={it.variantId}
+                      onChange={(e) => {
+                        setFormError(null);
+                        const v = allVariants.find((x) => x.id === e.target.value);
+                        setItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? {
+                                  ...row,
+                                  variantId: e.target.value,
+                                  unitPrice: v?.effectivePrice ?? row.unitPrice,
+                                }
+                              : row
+                          )
+                        );
+                      }}
+                      className="sm:col-span-6 rounded-lg border border-[#E5E3DD] bg-white px-2 py-1.5 text-xs"
+                    >
+                      {allVariants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.modelName} ({v.color} - {v.size}) —{' '}
+                          {formatMoney(v.effectivePrice, state.currency)}
+                          {v.hasDiscount
+                            ? ` (بدلاً من ${formatMoney(v.compareAtPrice, state.currency)} • خصم ${v.discountPct}%)`
+                            : ''}{' '}
+                          [متاح: {v.finishedGoodsQty}]
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={it.quantity || ''}
+                      onKeyDown={blockNonIntegerKey}
+                      onChange={(e) => {
+                        setFormError(null);
+                        setItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, quantity: toWholeQty(e.target.value, 0) } : row
+                          )
+                        );
+                      }}
+                      onBlur={() =>
+                        setItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, quantity: toWholeQty(row.quantity, 1) } : row
+                          )
+                        )
+                      }
+                      placeholder="الكمية"
+                      aria-label="الكمية"
+                      className="sm:col-span-2 rounded-lg border border-[#E5E3DD] bg-white px-2 py-1.5 text-xs tabular-nums"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={it.unitPrice}
+                      onChange={(e) => {
+                        setFormError(null);
+                        setItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, unitPrice: Number(e.target.value) || 0 } : row
+                          )
+                        );
+                      }}
+                      placeholder="السعر"
+                      aria-label="سعر القطعة"
+                      className="sm:col-span-3 rounded-lg border border-[#E5E3DD] bg-white px-2 py-1.5 text-xs tabular-nums"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormError(null);
+                        setItems((prev) => prev.filter((_, i) => i !== idx));
+                      }}
+                      className="sm:col-span-1 text-[#9C9990] hover:text-red-600 flex justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {selectedVar?.hasDiscount && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1">
+                      <span className="font-bold">خصم الموديل مطبّق تلقائياً:</span>
+                      <span className="line-through text-[#6E6C66] tabular-nums">
+                        {formatMoney(selectedVar.compareAtPrice, state.currency)}
+                      </span>
+                      <span className="font-extrabold tabular-nums">
+                        {formatMoney(selectedVar.effectivePrice, state.currency)}
+                      </span>
+                      <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full tabular-nums">
+                        توفير {formatMoney(selectedVar.discountAmount, state.currency)} ({selectedVar.discountPct}%)
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
-              <label className="block text-xs font-semibold mb-1">خصم</label>
+              <label className="block text-xs font-semibold mb-1">خصم إضافي على الطلب</label>
               <input
                 type="number"
                 min="0"
@@ -1150,8 +1193,11 @@ export const SalesView: React.FC = () => {
                 type="number"
                 min="0"
                 step="any"
-                value={paidAmount}
-                onChange={(e) => setPaidAmount(Number(e.target.value) || 0)}
+                value={effectivePaidAmount}
+                onChange={(e) => {
+                  setPaidManuallyEdited(true);
+                  setPaidAmount(Number(e.target.value) || 0);
+                }}
                 className="w-full rounded-xl border border-[#E5E3DD] px-3 py-2 text-xs tabular-nums font-bold text-emerald-700"
               />
             </div>
@@ -1175,8 +1221,15 @@ export const SalesView: React.FC = () => {
             <span>
               إجمالي الطلب: <b className="tabular-nums">{formatMoney(draftTotal, state.currency)}</b>
             </span>
-            <span className={draftTotal - paidAmount > 0 ? 'text-red-600 font-bold' : 'text-emerald-700 font-bold'}>
-              المتبقي (دين): {formatMoney(Math.max(0, draftTotal - paidAmount), state.currency)}
+            <span
+              className={
+                draftTotal - effectivePaidAmount > 0
+                  ? 'text-red-600 font-bold'
+                  : 'text-emerald-700 font-bold'
+              }
+            >
+              المتبقي (دين):{' '}
+              {formatMoney(Math.max(0, draftTotal - effectivePaidAmount), state.currency)}
             </span>
           </div>
 

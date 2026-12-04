@@ -21,6 +21,7 @@ import {
   calculateModelCost,
   FABRIC_UNIT_LABELS,
   formatMoney,
+  getEffectiveVariantPrice,
   toDecimalQty,
   toWholeQty,
 } from '../../utils/calculations';
@@ -108,7 +109,17 @@ export const ProductionView: React.FC = () => {
     () =>
       state.models
         .flatMap((m) =>
-          m.variants.map((v) => ({ ...v, modelName: m.name, modelSku: m.sku }))
+          m.variants.map((v) => {
+            const pricing = getEffectiveVariantPrice(m, v);
+            return {
+              ...v,
+              modelName: m.name,
+              modelSku: m.sku,
+              effectivePrice: pricing.sellingPrice,
+              compareAtPrice: pricing.compareAtPrice,
+              hasDiscount: pricing.hasDiscount,
+            };
+          })
         )
         .sort((a, b) => {
           const diff = (b.finishedGoodsQty || 0) - (a.finishedGoodsQty || 0);
@@ -1022,8 +1033,13 @@ export const ProductionView: React.FC = () => {
                   </div>
                   <div>
                     <div className="text-[10px] text-[#6E6C66]">سعر البيع</div>
-                    <div className="font-bold text-[#1A1A1E] tabular-nums mt-0.5">
-                      {formatMoney(v.retailPrice, state.currency)}
+                    <div className="font-bold text-[#1A1A1E] tabular-nums mt-0.5 flex flex-wrap items-center gap-1.5">
+                      <span>{formatMoney(v.effectivePrice, state.currency)}</span>
+                      {v.hasDiscount && (
+                        <span className="text-[10px] line-through font-normal text-[#9C9990]">
+                          {formatMoney(v.compareAtPrice, state.currency)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1080,7 +1096,12 @@ export const ProductionView: React.FC = () => {
                       {formatMoney(v.avgUnitCogs, state.currency)}
                     </td>
                     <td className="py-3 px-4 tabular-nums font-bold">
-                      {formatMoney(v.retailPrice, state.currency)}
+                      <div>{formatMoney(v.effectivePrice, state.currency)}</div>
+                      {v.hasDiscount && (
+                        <div className="text-[11px] line-through font-normal text-[#9C9990]">
+                          {formatMoney(v.compareAtPrice, state.currency)}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-1.5">

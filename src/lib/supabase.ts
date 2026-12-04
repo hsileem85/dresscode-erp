@@ -1013,6 +1013,15 @@ export const erpDb = {
       );
       if (error) throw error;
     }
+
+    const activePrice = Math.max(0, Number(m.actualRetailPrice) || 0);
+    if (activePrice > 0) {
+      const { error: varPriceErr } = await client
+        .from('model_variants')
+        .update({ retail_price: activePrice })
+        .eq('model_id', m.id);
+      if (varPriceErr) throw varPriceErr;
+    }
   },
 
   async deleteModel(id: string) {

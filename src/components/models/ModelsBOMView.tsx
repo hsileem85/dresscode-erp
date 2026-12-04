@@ -741,6 +741,38 @@ export const ModelsBOMView: React.FC = () => {
                 </div>
               </div>
 
+              {(draft.compareAtPrice ?? 0) > 0 && (draft.actualRetailPrice ?? 0) > 0 && (
+                (draft.compareAtPrice ?? 0) > (draft.actualRetailPrice ?? 0) ? (
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+                    <span className="font-bold">
+                      خصم نشط على الموديل: السعر الرسمي{' '}
+                      <span className="line-through text-[#6E6C66] tabular-nums">
+                        {formatMoney(draft.compareAtPrice ?? 0, state.currency)}
+                      </span>{' '}
+                      ←{' '}
+                      <span className="tabular-nums">
+                        {formatMoney(draft.actualRetailPrice ?? 0, state.currency)}
+                      </span>{' '}
+                      (خصم{' '}
+                      {Math.round(
+                        (((draft.compareAtPrice ?? 0) - (draft.actualRetailPrice ?? 0)) /
+                          (draft.compareAtPrice ?? 1)) *
+                          100
+                      )}
+                      %)
+                    </span>
+                    <span className="text-[11px] text-emerald-700 font-semibold">
+                      يُطبَّق تلقائياً في طلبات العملاء ✓
+                    </span>
+                  </div>
+                ) : (draft.compareAtPrice ?? 0) < (draft.actualRetailPrice ?? 0) ? (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900 font-semibold">
+                    تنبيه: «السعر قبل الخصم» أقل من «سعر البيع الفعلي». لتطبيق خصم للعملاء اجعل
+                    «سعر البيع الفعلي» هو السعر بعد الخصم و«السعر قبل الخصم» هو السعر الرسمي.
+                  </div>
+                ) : null
+              )}
+
               {/* Quick Direct Costing (mirrors تكلفة المنتجات sheet — includes خياطة بره properly!) */}
               {draft.fabrics.length === 0 && draft.laborSteps.length === 0 && (
                 <div className="pt-3 border-t border-[#F0EFEA] space-y-2.5">

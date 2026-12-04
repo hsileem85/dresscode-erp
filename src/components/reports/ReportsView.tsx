@@ -39,6 +39,7 @@ import {
   FABRIC_UNIT_LABELS,
   formatMoney,
   formatNumber,
+  getEffectiveVariantPrice,
   getTrimUnitCost,
 } from '../../utils/calculations';
 
@@ -160,6 +161,7 @@ export const ReportsView: React.FC = () => {
     for (const model of state.models) {
       const calc = calculateModelCost(model, state.fabrics, state.trims, state.overhead);
       for (const v of model.variants || []) {
+        const effectiveRetail = getEffectiveVariantPrice(model, v).sellingPrice;
         map.set(v.id, {
           modelId: model.id,
           modelName: model.name,
@@ -168,7 +170,7 @@ export const ReportsView: React.FC = () => {
           size: v.size,
           variantSku: v.variantSku,
           unitCogs: v.avgUnitCogs > 0 ? v.avgUnitCogs : calc.totalUnitCost,
-          retailPrice: v.retailPrice > 0 ? v.retailPrice : calc.suggestedRetailPrice,
+          retailPrice: effectiveRetail > 0 ? effectiveRetail : calc.suggestedRetailPrice,
         });
       }
     }
@@ -415,7 +417,8 @@ export const ReportsView: React.FC = () => {
       for (const v of m.variants || []) {
         const qty = Math.max(0, Number(v.finishedGoodsQty) || 0);
         const unitCogs = v.avgUnitCogs > 0 ? v.avgUnitCogs : calc.totalUnitCost;
-        const retailPrice = v.retailPrice > 0 ? v.retailPrice : calc.suggestedRetailPrice;
+        const effectiveRetail = getEffectiveVariantPrice(m, v).sellingPrice;
+        const retailPrice = effectiveRetail > 0 ? effectiveRetail : calc.suggestedRetailPrice;
         const costValue = qty * unitCogs;
         const retailValue = qty * retailPrice;
         const status: 'out' | 'low' | 'ok' =

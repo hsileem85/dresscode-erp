@@ -18,6 +18,7 @@ import {
   calculateModelCost,
   formatMoney,
   formatNumber,
+  getEffectiveVariantPrice,
   getTrimUnitCost,
 } from '../../utils/calculations';
 import { getCairoTodayISO } from '../../utils/cairoTime';
@@ -112,7 +113,7 @@ export const ExpensesCashboxView: React.FC = () => {
         const unitCost = v.avgUnitCogs > 0 ? v.avgUnitCogs : fallbackCost;
         finishedGoodsPieces += qty;
         finishedGoodsCostValue += qty * unitCost;
-        finishedGoodsRetailValue += qty * (v.retailPrice || 0);
+        finishedGoodsRetailValue += qty * getEffectiveVariantPrice(m, v).sellingPrice;
       });
     });
 

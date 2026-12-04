@@ -6,6 +6,7 @@ import type {
   ModelFabricItem,
   ModelLaborItem,
   ModelTrimItem,
+  ModelVariant,
   OverheadConfig,
   ProductModel,
   TrimAccessory,
@@ -175,6 +176,43 @@ export function calculateModelCost(
     suggestedRetailPrice,
     profitPerPiece,
     effectiveMarginOnPricePct,
+  };
+}
+
+/**
+ * Resolves the active customer-facing selling price and discount metadata for a
+ * model variant. Always prefers the model's `actualRetailPrice` when set (> 0)
+ * so price changes / discounts saved on the model card immediately propagate
+ * into Sales Orders, Finished Goods, and Reports without stale variant prices.
+ */
+export function getEffectiveVariantPrice(
+  model: Pick<ProductModel, 'actualRetailPrice' | 'compareAtPrice'>,
+  variant?: Pick<ModelVariant, 'retailPrice'> | null
+): {
+  sellingPrice: number;
+  compareAtPrice: number;
+  hasDiscount: boolean;
+  discountAmount: number;
+  discountPct: number;
+} {
+  const modelActual = Math.max(0, Number(model.actualRetailPrice) || 0);
+  const variantPrice = Math.max(0, Number(variant?.retailPrice) || 0);
+  const sellingPrice = modelActual > 0 ? modelActual : variantPrice;
+  const compareAtPrice = Math.max(0, Number(model.compareAtPrice) || 0);
+  const hasDiscount = sellingPrice > 0 && compareAtPrice > sellingPrice;
+  const discountAmount = hasDiscount
+    ? Math.round((compareAtPrice - sellingPrice) * 100) / 100
+    : 0;
+  const discountPct = hasDiscount
+    ? Math.round((discountAmount / compareAtPrice) * 100)
+    : 0;
+
+  return {
+    sellingPrice,
+    compareAtPrice,
+    hasDiscount,
+    discountAmount,
+    discountPct,
   };
 }
 

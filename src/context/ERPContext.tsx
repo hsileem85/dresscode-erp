@@ -1063,7 +1063,16 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Models & Variants
   const saveModel = (model: ProductModel) => {
-    const stamped = { ...model, updatedAt: getCairoTodayISO() };
+    const activePrice = Math.max(0, Number(model.actualRetailPrice) || 0);
+    const syncedVariants =
+      activePrice > 0
+        ? (model.variants || []).map((v) => ({ ...v, retailPrice: activePrice }))
+        : model.variants || [];
+    const stamped: ProductModel = {
+      ...model,
+      variants: syncedVariants,
+      updatedAt: getCairoTodayISO(),
+    };
     setState((prev) => {
       const exists = prev.models.some((m) => m.id === stamped.id);
       return {
