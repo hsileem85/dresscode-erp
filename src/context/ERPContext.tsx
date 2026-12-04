@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { useConfirm } from '../components/common/ConfirmDialog';
 import { SEED_DATA } from '../data/seedData';
@@ -346,6 +346,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastTransactionDetail, setLastTransactionDetail] = useState<string | null>(null);
 
   const [user, setUser] = useState<User | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
   const [userRole, setUserRole] = useState<UserRole>(() =>
     isSupabaseConfigured ? 'staff' : 'admin'
   );
@@ -517,30 +518,19 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!supabase) return;
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      const sessionUser = data.session?.user ?? null;
-      setUser(sessionUser);
-      setAuthChecked(true);
-      if (sessionUser) {
-        setAccessChecked(false);
-        setOfflineMode(false);
-      } else {
-        setAccessChecked(true);
-        setApprovalStatus('approved');
-        setPendingApprovalsCount(0);
-      }
-    });
+    const syncSessionUser = (sessionUser: User | null, forceUpdateUser = false) => {
+      const nextUserId = sessionUser?.id ?? null;
+      const prevUserId = activeUserIdRef.current;
+      const userChanged = nextUserId !== prevUserId;
+      activeUserIdRef.current = nextUserId;
 
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setPasswordRecoveryMode(true);
+      if (userChanged || forceUpdateUser) {
+        setUser(sessionUser);
       }
-      const sessionUser = session?.user ?? null;
-      setUser(sessionUser);
       setAuthChecked(true);
+
       if (sessionUser) {
-        if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        if (userChanged) {
           setAccessChecked(false);
         }
         setOfflineMode(false);
@@ -550,6 +540,27 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAccessMeta(null);
         setPendingApprovalsCount(0);
       }
+    };
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        syncSessionUser(data.session?.user ?? null);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setAuthChecked(true);
+        setAccessChecked(true);
+      });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+      }
+      const sessionUser = session?.user ?? null;
+      syncSessionUser(sessionUser, event === 'USER_UPDATED');
     });
 
     return () => {
@@ -558,11 +569,13 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  const currentUserId = user?.id ?? null;
+
   useEffect(() => {
-    if (cloudConnected) {
+    if (cloudConnected && currentUserId) {
       void refreshFromCloud();
     }
-  }, [cloudConnected, refreshFromCloud]);
+  }, [cloudConnected, currentUserId, refreshFromCloud]);
 
   useEffect(() => {
     try {
@@ -604,6 +617,7 @@ export const ERPProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signOut = async () => {
+    activeUserIdRef.current = null;
     if (supabase) await supabase.auth.signOut();
     setUser(null);
     setUserRole(isSupabaseConfigured ? 'staff' : 'admin');
